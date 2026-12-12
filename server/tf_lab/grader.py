@@ -95,8 +95,10 @@ def _one(actual: Any, expected: Any, label: str) -> tuple[bool, str]:
     if expected is None:
         return (actual is None), f"`{label}` is `{_short(actual)}`, expected it unset"
     if isinstance(expected, dict) and ("in" in expected or "absent" in expected or "contains" in expected or "len" in expected):
-        if expected.get("absent"):
-            return actual is None, f"`{label}` is `{_short(actual)}`, expected it unset"
+        if "absent" in expected:
+            if expected["absent"]:
+                return actual is None, f"`{label}` is `{_short(actual)}`, expected it unset"
+            return actual is not None, f"`{label}` is not set"
         if "in" in expected:
             return actual in expected["in"], f"`{label}` is `{_short(actual)}`, expected one of {expected['in']}"
         if "contains" in expected:

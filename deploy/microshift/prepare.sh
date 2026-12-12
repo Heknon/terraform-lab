@@ -119,7 +119,19 @@ oc get mutatingwebhookconfiguration,validatingwebhookconfiguration -o name | { g
 export PODMAN_IGNORE_CGROUPSV1_WARNING=1
 base=registry.access.redhat.com/ubi9/httpd-24:latest
 podman image exists "$base" || podman pull -q "$base" >/dev/null
-for t in 1.0 1.1 2.0; do podman tag "$base" "localhost/kestrel/web:$t"; done
+# The kestrel web app: httpd with a page that names its version, and /healthz.
+# Built only when missing, so a rerun is quick.
+for t in 1.0 1.1 2.0; do
+  if ! podman image exists "localhost/kestrel/web:$t" ||
+     [ "$(podman image inspect -f '{{index .Labels "lab.kestrel.version"}}' "localhost/kestrel/web:$t")" != "$t" ]; then
+    d=$(mktemp -d /root/lab/web.XXXX)
+    printf '<h1>Kestrel web %s</h1>\n' "$t" > "$d/index.html"
+    echo ok > "$d/healthz"
+    printf 'FROM %s\nLABEL lab.kestrel.version=%s\nCOPY index.html healthz /var/www/html/\n' "$base" "$t" > "$d/Containerfile"
+    podman build -q -t "localhost/kestrel/web:$t" "$d" >/dev/null
+    rm -rf "$d"
+  fi
+done
 # The lab's admin kubeconfig, for the name the lab uses.
 if [ -d /lab-out ]; then
   install -m 0644 /var/lib/microshift/resources/kubeadmin/microshift/kubeconfig /lab-out/admin.kubeconfig

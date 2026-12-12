@@ -69,16 +69,22 @@ Lock Info:
   Created:   2026-12-12 08:44:04 UTC
 ```
 
-`terraform force-unlock <ID>` removes it. **Never as a reflex.** If that apply
-is still running somewhere, you now have two writers. Check first:
+This command removes it:
+
+```
+terraform force-unlock <ID>
+```
+
+**Never as a reflex.** If that apply is still running somewhere, you now have
+two writers. Check first:
 
 1. **Who and when.** Does the `Who` and `Created` match a run you can find?
 2. **Is it still running?** The CI job's status, the person's terminal. A
    lock minutes old on a long apply is probably just someone working.
-3. Only for a run that is certainly dead: `force-unlock` with that exact ID.
+3. Only for a run that is certainly dead: release it, with that exact ID.
 
 A run killed mid-apply may have changed some objects without recording them.
-Plan after unlocking and read it before you apply.
+Plan after releasing the lock and read it before you apply.
 
 `-lock=false` skips locking for one command. It's fine for a read-only plan
 nobody will apply, and dangerous for anything that writes.

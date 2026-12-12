@@ -7,3 +7,7 @@ modules:
     title: Projects and apps
     description: Get an app running and reachable, and learn what OpenShift adds on top of Kubernetes.
     lessons: [provider-auth, project-annotations, deploy-app]
+  - id: guardrails
+    title: Platform guardrails
+    description: Quotas, security context constraints and rollouts that fail loudly instead of quietly.
+    lessons: [quota, scc, rollout]
