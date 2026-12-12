@@ -91,7 +91,13 @@ class Cluster:
         return json.loads(out).get("items", [])
 
     async def namespaces(self, prefix: str) -> list[dict]:
-        return [n for n in await self.list("namespaces") if n["metadata"]["name"].startswith(prefix)]
+        """Namespaces named <prefix>*, plus those a lesson's setup labelled
+        tf-lab/ws=<ws> (namespaces outside the workspace's own prefix, such as
+        team-<ws>, that it must not write to but the lab must still clean up)."""
+        ws = prefix.rstrip("-")
+        return [n for n in await self.list("namespaces")
+                if n["metadata"]["name"].startswith(prefix)
+                or (n["metadata"].get("labels") or {}).get("tf-lab/ws") == ws]
 
     async def events(self, namespace: str, limit: int = 20) -> list[dict]:
         items = await self.list("events", namespace)
@@ -149,11 +155,13 @@ class Cluster:
         return names
 
     async def delete_cluster_scoped(self, ws: str) -> None:
-        """CRDs a workspace created (their names contain the workspace id)."""
+        """CRDs a workspace created (their names contain the workspace id), and
+        cluster-scoped objects a lesson's setup labelled tf-lab/ws=<ws>."""
         for crd in await self.list("customresourcedefinitions"):
             name = crd["metadata"]["name"]
             if f".{ws}." in name:
                 await self.oc("delete", "crd", name, "--ignore-not-found", "--wait=false", check=False)
+        await self.oc("delete", "clusterrolebindings", "-l", f"tf-lab/ws={ws}", "--ignore-not-found", check=False)
 
     # ------------------------------------------------------------- workspaces
 

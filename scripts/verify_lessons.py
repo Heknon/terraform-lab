@@ -54,9 +54,11 @@ class Client:
             raise RuntimeError("setup failed:\n" + "\n".join(l["text"] for l in s["output"][-30:]))
         return s
 
-    def run(self, lid: str, files: dict[str, str]) -> dict:
-        current = {f["path"] for f in self.http.get(f"/api/lessons/{lid}/workspace").json()["files"]}
-        return self.job(self.post(f"/api/lessons/{lid}/run", {"files": files, "delete": sorted(current - set(files) - {p for p in current if p.startswith("terraform.tfstate")})}))
+    def run(self, lid: str, files: dict[str, str], starter: dict[str, str] | None = None) -> dict:
+        # Delete only starter files the submission drops; files that setup
+        # created (state, lock files, kubeconfigs) stay, as they would for a learner.
+        delete = sorted(set(starter or {}) - set(files))
+        return self.job(self.post(f"/api/lessons/{lid}/run", {"files": files, "delete": delete}))
 
     def save(self, lid: str, files: dict[str, str]) -> None:
         """Write files without running anything (task lessons edit, then use the console)."""
@@ -78,7 +80,7 @@ def attempt(c: Client, lesson, files: dict[str, str] | None, commands: list[str]
     lid = lesson.id
     c.setup(lid)
     if lesson.kind == "config" and files is not None:
-        r = c.run(lid, files)
+        r = c.run(lid, files, lesson.starter_files())
         log(f"  run exit {r['exit_code']}")
     elif files:
         c.save(lid, files)
