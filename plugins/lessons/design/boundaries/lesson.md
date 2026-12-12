@@ -59,10 +59,10 @@ quiz:
     - id: operator
       prompt: "An operator installed through OLM creates and updates a `ConfigMap` in your project. Should Terraform manage that ConfigMap?"
       options:
-        - {id: no, label: "No: configure the operator through its custom resource, and leave what it creates to it"}
-        - {id: yes, label: "Yes, with `force_conflicts = true` so Terraform always wins"}
+        - {id: leave, label: "No: configure the operator through its custom resource, and leave what it creates to it"}
+        - {id: force, label: "Yes, with `force_conflicts = true` so Terraform always wins"}
         - {id: ignore, label: "Yes, with `ignore_changes = all`"}
-      answer: no
+      answer: leave
       explanation: "The operator reconciles its objects continuously; taking them over starts a loop of conflicts. Terraform's job is the input the operator reads: the subscription and the custom resource."
 ---
 
