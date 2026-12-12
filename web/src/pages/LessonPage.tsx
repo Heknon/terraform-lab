@@ -1,15 +1,14 @@
 import { useRef, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Eye, FlaskConical, Lightbulb, Lock, RotateCcw, SkipForward, X } from "lucide-react";
-import { api, type CheckResult, type Lesson, type RunSummary } from "../api";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Lightbulb, RotateCcw, SkipForward, X } from "lucide-react";
+import { api, type CheckResult, type Lesson } from "../api";
 import { useLab, type FlatLesson } from "../context";
 import { useAsync, useHotkey } from "../lib/hooks";
 import { lessonState, progress, useProgress } from "../lib/progress";
-import CodeWorkbench from "../components/CodeWorkbench";
-import QueryWorkbench from "../components/QueryWorkbench";
-import { QuizWorkbench, TaskWorkbench, ToolLinks } from "../components/QuizWorkbench";
-import ConsoleWorkbench from "../components/ConsoleWorkbench";
+import TerraformWorkbench from "../components/TerraformWorkbench";
+import { QuizWorkbench } from "../components/QuizWorkbench";
 import ActivityPanel from "../components/ActivityPanel";
+import ScenarioConsole from "../components/ScenarioConsole";
 import Markdown from "../components/Markdown";
 import TopBar from "../components/TopBar";
 import { Empty, InlineCode, Split, StateIcon } from "../components/ui";
@@ -28,7 +27,7 @@ function Sidebar({ current }: { current: FlatLesson }) {
             const first = target?.modules[0]?.lessons[0];
             if (first) nav(`/learn/${first.id}`);
           }} aria-label="Switch track">
-            {course.map((c) => <option key={c.id} value={c.id}>{c.title}{c.locked ? " (needs plugin)" : ""}</option>)}
+            {course.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
           </select>
         ) : <div style={{ fontWeight: 600 }}>{pack.title}</div>}
       </div>
@@ -103,33 +102,25 @@ function Hints({ hints }: { hints: string[] }) {
 export default function LessonPage() {
   const { pack = "", slug = "" } = useParams();
   const id = `${pack}/${slug}`;
-  const { findLesson, lessons, meta, toast, setScenarioOpen } = useLab();
+  const { findLesson, lessons, meta, toast } = useLab();
   const flat = findLesson(id);
   const lesson = useAsync(() => api.lesson(id), [id]);
   const p = useProgress();
   const [results, setResults] = useState<CheckResult[]>([]);
   const wide = typeof window !== "undefined" && window.innerWidth > 1100;
   const [sidebarOpen, setSidebarOpen] = useState(() => { try { return wide && localStorage.getItem("sl-sidebar") !== "0"; } catch { return wide; } });
-  const [scenarioNote, setScenarioNote] = useState<string[] | null>(null);
   const nav = useNavigate();
 
-  useEffect(() => { setResults([]); setChecking(false); setScenarioNote(null); progress.visit(id); if (!wide) setSidebarOpen(false); }, [id]);
-  useEffect(() => {
-    const l = lesson.data;
-    if (l?.scenario && (l.scenario.chaos || l.scenario.load !== undefined)) {
-      api.setup(l.id).then((r) => setScenarioNote(r.applied)).catch(() => undefined);
-    }
-  }, [lesson.data]);
+  useEffect(() => { setResults([]); setChecking(false); progress.visit(id); if (!wide) setSidebarOpen(false); }, [id]);
   const toggleSidebar = () => setSidebarOpen((v) => { if (wide) { try { localStorage.setItem("sl-sidebar", v ? "0" : "1"); } catch { /* ignore */ } } return !v; });
   useHotkey("[", (e) => { if (!(e.target as HTMLElement).closest(".cm-editor, input, textarea")) toggleSidebar(); });
 
   // While a new run starts, its checks are empty. Keep the previous results on
   // screen (dimmed) until the new ones arrive, instead of blanking the goals.
   const [checking, setChecking] = useState(false);
-  const onChecks = useCallback((c: CheckResult[], run?: RunSummary | null) => {
-    const active = !!run && (run.status === "queued" || run.status === "running");
-    setChecking(active && c.length === 0);
-    if (!active || c.length > 0) setResults(c);
+  const onChecks = useCallback((c: CheckResult[], busy: boolean) => {
+    setChecking(busy && c.length === 0);
+    if (!busy || c.length > 0) setResults(c);
   }, []);
   // Results stream in, so "all goals pass" is seen many times per run. Announce
   // completion once per lesson visit, and only if it wasn't already complete.
@@ -179,7 +170,6 @@ export default function LessonPage() {
     ...(flat.module.title !== flat.pack.title ? [{ label: flat.module.title, hideSm: true }] : []),
     { label: flat.title },
   ] : [];
-  const locked = flat?.pack.locked;
   const posInModule = flat ? flat.module.lessons.findIndex((x) => x.id === id) + 1 : 0;
 
   const prose = (
@@ -199,20 +189,9 @@ export default function LessonPage() {
             ) : !complete && (
               <button className="btn btn-ghost btn-sm" onClick={() => { progress.setKnown([id], true); if (neighbours.next) nav(`/learn/${neighbours.next.id}`); }} title="Mark as known and move on"><SkipForward />I know this</button>
             )}
-            {l.solution && (l.kind === "code" || l.kind === "config") && <button className="btn btn-ghost btn-sm" onClick={() => window.dispatchEvent(new Event("sl:show-solution"))}><Eye />Solution</button>}
           </div>
-          {locked && (
-            <div className="scenario-banner"><Lock /><span>This track needs the <b>{flat?.pack.missing.backends.join(", ")}</b> backend plugin. You can read along, but queries and checks won't work until it's enabled.</span></div>
-          )}
-          {scenarioNote && scenarioNote.length > 0 && (
-            <div className="scenario-banner">
-              <FlaskConical />
-              <span>{l.scenario?.note ?? "This lesson changed the scenario."} {complete ? <>Faults are active on <b>{scenarioNote.join(", ")}</b>.</> : "Finding where is the exercise."} <a href="#" onClick={(e) => { e.preventDefault(); setScenarioOpen(true); }} style={{ textDecoration: "underline" }}>Open scenario</a></span>
-            </div>
-          )}
           <Goals lesson={l} results={results} checking={checking} />
           <Markdown>{l.body}</Markdown>
-          {l.kind === "code" && l.tools.length > 0 && <div style={{ margin: "8px 0 20px" }}><ToolLinks tools={l.tools} /></div>}
           <Hints key={l.id} hints={l.hints} />
           <nav className="pager" aria-label="Lesson navigation">
             {neighbours.prev ? <Link className="prev" to={`/learn/${neighbours.prev.id}`} onMouseEnter={() => api.prefetchLesson(neighbours.prev!.id)}><ArrowLeft />{neighbours.prev.title}</Link> : <span />}
@@ -225,16 +204,13 @@ export default function LessonPage() {
 
   let workbench: React.ReactNode = null;
   if (l) {
-    if (l.kind === "code" || l.kind === "config") workbench = <CodeWorkbench lesson={l} onChecks={onChecks} />;
-    else if (l.kind === "query" && l.query) workbench = <QueryWorkbench lesson={l} onChecks={onChecks} />;
+    if (l.kind === "config" || l.kind === "task") workbench = <TerraformWorkbench lesson={l} onChecks={onChecks} />;
     else if (l.kind === "quiz") workbench = <QuizWorkbench lesson={l} onChecks={onChecks} />;
     else if (l.kind === "experiment" || l.kind === "incident") {
       const quiz = <QuizWorkbench lesson={l} onChecks={onChecks} header={<ActivityPanel lesson={l} />} />;
-      // Incidents you investigate from the command line get a console under the questions.
-      workbench = l.console ? <Split id="incident-v" vertical initial={0.55} min={0.25} max={0.85} first={quiz} second={<ConsoleWorkbench lesson={l} onChecks={() => undefined} terminalOnly />} /> : quiz;
+      // Incidents are investigated from the command line: a read-only console on the scenario.
+      workbench = l.kind === "incident" ? <Split id="incident-v" vertical initial={0.55} min={0.25} max={0.85} first={quiz} second={<ScenarioConsole lesson={l} />} /> : quiz;
     }
-    // A task with a workspace is done in the console; one without (e.g. in Grafana) is verified.
-    else if (l.kind === "task") workbench = l.workspace ? <ConsoleWorkbench lesson={l} onChecks={onChecks} /> : <TaskWorkbench lesson={l} onChecks={onChecks} />;
   }
 
   return (

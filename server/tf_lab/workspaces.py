@@ -53,7 +53,9 @@ class Workspaces:
         return self.dir(ws) / ".lab"
 
     def values(self, ws: str) -> dict[str, str]:
-        return {"ws": ws, "apps": f"{ws}.{self.settings.apps_domain}", "apps_domain": self.settings.apps_domain}
+        # Route hosts follow OpenShift's default, <route>-<namespace>.<apps domain>, which the
+        # router's wildcard certificate covers; namespaces start with the workspace id.
+        return {"ws": ws, "apps": self.settings.apps_domain}
 
     def env(self, ws: str, extra: dict[str, str] | None = None) -> dict[str, str]:
         d = self.dir(ws)
@@ -66,7 +68,7 @@ class Workspaces:
             "KUBECONFIG": kube,
             "KUBE_CONFIG_PATH": kube,
             "WS": ws,
-            "APPS_DOMAIN": f"{ws}.{self.settings.apps_domain}",
+            "APPS_DOMAIN": self.settings.apps_domain,
             "TF_VAR_ws": ws,
             "HOME": str(d / ".home"),
         } | (extra or {})

@@ -32,7 +32,7 @@ function LoginPage({ me, onDone }: { me: Me; onDone: () => void }) {
   return (
     <main className="auth-page">
       <form className="auth-card" onSubmit={submit}>
-        <div className="brand auth-brand"><span className="brand-mark"><Logo /></span>RabbitMQ Lab</div>
+        <div className="brand auth-brand"><span className="brand-mark"><Logo /></span>Terraform Lab</div>
         <h1>{mode === "login" ? "Sign in" : "Create an account"}</h1>
         <label>
           <span>Username</span>

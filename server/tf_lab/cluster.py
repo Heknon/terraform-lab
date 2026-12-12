@@ -133,11 +133,18 @@ class Cluster:
         if not names:
             return []
         await self.oc("delete", "namespace", *names, "--wait=false", "--ignore-not-found", timeout=30)
-        deadline = time.time() + wait_s
-        while time.time() < deadline:
+        started = time.time()
+        forced = False
+        while time.time() < started + wait_s:
             left = [n["metadata"]["name"] for n in await self.namespaces(prefix)]
             if not left:
                 break
+            if not forced and time.time() > started + 20:
+                # Pods whose containers are already gone (a node restart, a hung pull) can
+                # sit in Terminating forever; the namespace waits for them.
+                forced = True
+                for ns in left:
+                    await self.oc("delete", "pods", "--all", "-n", ns, "--force", "--grace-period=0", check=False, timeout=30)
             await asyncio.sleep(1)
         return names
 
@@ -198,13 +205,50 @@ class Cluster:
 
     # ------------------------------------------------------------- router
 
-    async def http(self, host: str, path: str = "/", timeout: float = 5) -> dict:
-        """Plain HTTP through the router (lessons expose Routes without TLS)."""
-        url = self.settings.router_url.rstrip("/")
+    async def http(self, host: str, path: str = "/", scheme: str = "http", timeout: float = 5) -> dict:
+        """A request through the router for `host`. HTTPS is verified against the cluster's ingress CA."""
+        base = self.settings.router_url.rstrip("/")
         started = time.monotonic()
+        if scheme == "https":
+            return await self._https(host, path, timeout, started)
         try:
             async with httpx.AsyncClient(timeout=timeout, trust_env=False) as c:
-                r = await c.get(url + path, headers={"Host": host})
+                r = await c.get(base + path, headers={"Host": host})
                 return {"status": r.status_code, "body": r.text[:4000], "ms": round((time.monotonic() - started) * 1000), "error": None}
         except httpx.HTTPError as e:
             return {"status": 0, "body": "", "ms": round((time.monotonic() - started) * 1000), "error": type(e).__name__}
+
+    async def ingress_ca(self) -> Path:
+        """The CA that signs the router's default certificate (second cert in its chain)."""
+        target = Path(os.environ.get("TMPDIR", "/tmp")) / "tf-lab-ingress-ca.pem"
+        if target.exists() and time.time() - target.stat().st_mtime < 3600:
+            return target
+        sec = await self.get("secret", "router-certs-default", "openshift-ingress")
+        if not sec:
+            raise ClusterError("no router certificate secret in openshift-ingress")
+        chain = base64.b64decode(sec["data"]["tls.crt"]).decode()
+        certs = [c + "-----END CERTIFICATE-----\n" for c in chain.split("-----END CERTIFICATE-----") if "BEGIN" in c]
+        target.write_text("".join(certs[1:] or certs))
+        return target
+
+    async def _https(self, host: str, path: str, timeout: float, started: float) -> dict:
+        import socket
+        from urllib.parse import urlparse
+
+        router = urlparse(self.settings.router_url).hostname or "localhost"
+        try:
+            ip = socket.gethostbyname(router)
+            ca = await self.ingress_ca()
+        except (OSError, ClusterError) as e:
+            return {"status": 0, "body": "", "ms": 0, "error": str(e)[:200]}
+        proc = await asyncio.create_subprocess_exec(
+            "curl", "-sS", "--noproxy", "*", "--max-time", str(timeout), "--resolve", f"{host}:443:{ip}", "--cacert", str(ca),
+            "-o", "-", "-w", "\n%{http_code}", f"https://{host}{path}",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await proc.communicate()
+        ms = round((time.monotonic() - started) * 1000)
+        if proc.returncode != 0:
+            return {"status": 0, "body": "", "ms": ms, "error": err.decode(errors="replace").strip()[:200]}
+        body, _, code = out.decode(errors="replace").rpartition("\n")
+        return {"status": int(code or 0), "body": body[:4000], "ms": ms, "error": None}

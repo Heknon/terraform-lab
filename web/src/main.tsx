@@ -14,7 +14,6 @@ import StackPage from "./pages/StackPage";
 import AdminPage from "./pages/AdminPage";
 import { AuthGate } from "./auth";
 import CommandPalette from "./components/CommandPalette";
-import ScenarioDrawer from "./components/ScenarioDrawer";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -29,7 +28,6 @@ createRoot(document.getElementById("root")!).render(
           <Route path="*" element={<Home />} />
         </Routes>
         <CommandPalette />
-        <ScenarioDrawer />
       </LabProvider>
       </AuthGate>
     </BrowserRouter>

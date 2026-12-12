@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronRight, ExternalLink, FlaskConical, Layers, Moon, PanelLeft, Search, Sun, Monitor } from "lucide-react";
+import { ChevronRight, Layers, Moon, PanelLeft, Search, Sun, Monitor } from "lucide-react";
 import { stackStatus, useLab } from "../context";
 import { useAuth } from "../auth";
 import { modKey } from "../lib/hooks";
-import { BackendLogo, useClickOutside } from "./ui";
+import { useClickOutside } from "./ui";
 
 export function Logo() {
   return (
@@ -27,7 +27,7 @@ function useTheme(): [Theme, () => void] {
 }
 
 export default function TopBar({ crumbs, onToggleSidebar }: { crumbs?: { label: string; to?: string; hideSm?: boolean }[]; onToggleSidebar?: () => void }) {
-  const { meta, health, setPaletteOpen, setScenarioOpen } = useLab();
+  const { meta, health, setPaletteOpen } = useLab();
   const [theme, cycleTheme] = useTheme();
   const [stackOpen, setStackOpen] = useState(false);
   const ref = useClickOutside<HTMLDivElement>(stackOpen, () => setStackOpen(false));
@@ -40,9 +40,9 @@ export default function TopBar({ crumbs, onToggleSidebar }: { crumbs?: { label: 
       {onToggleSidebar && (
         <button className="icon-btn" onClick={onToggleSidebar} title="Toggle outline ([)" aria-label="Toggle course outline"><PanelLeft /></button>
       )}
-      <Link to="/" className="brand" aria-label="RabbitMQ Lab home">
+      <Link to="/" className="brand" aria-label="Terraform Lab home">
         <span className="brand-mark"><Logo /></span>
-        <span>RabbitMQ Lab</span>
+        <span>Terraform Lab</span>
       </Link>
       {crumbs && crumbs.length > 0 && (
         <nav className="crumbs" aria-label="Breadcrumb">
@@ -58,13 +58,8 @@ export default function TopBar({ crumbs, onToggleSidebar }: { crumbs?: { label: 
         <button className="search-btn" onClick={() => setPaletteOpen(true)} aria-label="Search lessons">
           <Search /><span className="label">Jump to lesson…</span><span className="kbd">{modKey} K</span>
         </button>
-        {meta?.scenario && (
-          <button className="btn btn-ghost btn-sm scenario-btn" onClick={() => setScenarioOpen(true)} title="Scenario: services, traffic and chaos">
-            <FlaskConical /><span>Scenario</span>
-          </button>
-        )}
         <div ref={ref} style={{ position: "relative" }}>
-          <button className="stack-pill" onClick={() => setStackOpen((v) => !v)} aria-expanded={stackOpen} title="Your observability stack">
+          <button className="stack-pill" onClick={() => setStackOpen((v) => !v)} aria-expanded={stackOpen} title="The lab stack">
             <span className="dots">
               {items.map((i) => <span key={i.id} className={`dot ${i.ok == null ? "dot-idle" : i.ok ? "dot-ok" : "dot-err"}`} />)}
             </span>
@@ -111,34 +106,20 @@ function StackSummary({ onNavigate }: { onNavigate: () => void }) {
   const { meta, health } = useLab();
   if (!meta) return null;
   const items = stackStatus(meta, health);
-  const groups = [...new Set(items.map((i) => i.group))];
   return (
     <div className="stack" style={{ gap: 2 }}>
-      {groups.map((g) => {
-        const backend = meta.backends.find((b) => b.title === g);
-        return (
-          <div key={g} style={{ padding: "6px 8px" }}>
-            <div className="row" style={{ marginBottom: 6 }}>
-              {backend && <BackendLogo backend={backend} />}
-              <span className="eyebrow" style={{ fontSize: 10.5 }}>{g}</span>
-            </div>
-            {items.filter((i) => i.group === g).map((i) => (
-              <div key={i.id} className="row" style={{ padding: "3px 0", fontSize: 12.5 }}>
-                <span className={`dot ${i.ok == null ? "dot-idle" : i.ok ? "dot-ok" : "dot-err"}`} />
-                <span>{i.label}</span>
-                <span className="subtle" style={{ marginLeft: "auto", fontSize: 11.5 }}>{i.detail}</span>
-              </div>
-            ))}
-            {backend && backend.links.length > 0 && (
-              <div className="backend-links" style={{ marginTop: 6 }}>
-                {backend.links.slice(0, 3).map((l) => <a key={l.id} href={l.url} target="_blank" rel="noreferrer">{l.label}<ExternalLink /></a>)}
-              </div>
-            )}
+      <div style={{ padding: "6px 8px" }}>
+        {items.map((i) => (
+          <div key={i.id} className="row" style={{ padding: "3px 0", fontSize: 12.5 }}>
+            <span className={`dot ${i.ok == null ? "dot-idle" : i.ok ? "dot-ok" : "dot-err"}`} />
+            <span>{i.label}</span>
+            <span className="subtle" style={{ marginLeft: "auto", fontSize: 11.5 }}>{i.detail}</span>
           </div>
-        );
-      })}
+        ))}
+        <div className="row" style={{ padding: "6px 0 0", fontSize: 12.5 }}><span className="subtle">Your workspace</span><span className="mono" style={{ marginLeft: "auto" }}>{meta.ws}</span></div>
+      </div>
       <div style={{ borderTop: "1px solid var(--border)", marginTop: 4, padding: "8px 8px 2px" }}>
-        <Link to="/stack" onClick={onNavigate} className="row muted" style={{ fontSize: 12.5 }}><Layers style={{ width: 14, height: 14 }} />Stack, Collector pipeline &amp; plugins</Link>
+        <Link to="/stack" onClick={onNavigate} className="row muted" style={{ fontSize: 12.5 }}><Layers style={{ width: 14, height: 14 }} />Cluster, runner and lesson packs</Link>
       </div>
     </div>
   );

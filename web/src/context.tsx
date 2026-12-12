@@ -3,7 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import { api, type Health, type LessonOutline, type Meta, type Module, type Pack } from "./api";
 import { useAsync } from "./lib/hooks";
 
-export interface FlatLesson extends LessonOutline { pack: Pack; module: Module; index: number }
+export interface FlatLesson extends Omit<LessonOutline, "pack" | "module"> { pack: Pack; module: Module; index: number }
 
 interface LabContextValue {
   meta?: Meta;
@@ -11,8 +11,6 @@ interface LabContextValue {
   course: Pack[];
   lessons: FlatLesson[];
   findLesson: (id: string) => FlatLesson | undefined;
-  scenarioOpen: boolean;
-  setScenarioOpen: (v: boolean) => void;
   paletteOpen: boolean;
   setPaletteOpen: (v: boolean) => void;
   toast: (msg: string) => void;
@@ -25,7 +23,6 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const meta = useAsync(api.meta, []);
   const health = useAsync(api.health, [], 5000);
   const course = useAsync(api.course, []);
-  const [scenarioOpen, setScenarioOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; msg: string }[]>([]);
 
@@ -49,7 +46,6 @@ export function LabProvider({ children }: { children: ReactNode }) {
     course: course.data ?? [],
     lessons,
     findLesson: (id) => byId.get(id),
-    scenarioOpen, setScenarioOpen,
     paletteOpen, setPaletteOpen,
     toast,
     error: meta.error ?? course.error,
@@ -74,13 +70,8 @@ export function useLab() {
 export function stackStatus(meta?: Meta, health?: Health) {
   const items: { id: string; label: string; ok: boolean | null; detail: string; group: string }[] = [];
   if (!meta) return items;
-  items.push({ id: "cluster", label: "RabbitMQ cluster", ok: health ? health.cluster.ok : null, detail: health?.cluster.detail ?? "checking…", group: "Lab" });
-  items.push({ id: "runner", label: "Code runner", ok: health ? health.runner.ok : null, detail: health?.runner.detail ?? "checking…", group: "Lab" });
-  for (const b of meta.backends.filter((x) => x.enabled)) {
-    for (const c of b.components) {
-      const h = health?.backends[b.id]?.[c.id];
-      items.push({ id: `${b.id}:${c.id}`, label: c.title, ok: h ? h.ok : null, detail: h ? `${c.role} · ${h.detail}` : c.role, group: b.title });
-    }
-  }
+  items.push({ id: "cluster", label: "OpenShift (MicroShift)", ok: health ? health.cluster.ok : null, detail: health ? (health.cluster.ok ? "ready" : health.cluster.detail) : "checking…", group: "Lab" });
+  items.push({ id: "runner", label: "Runner", ok: health ? health.runner.ok : null, detail: health?.runner.detail ?? "checking…", group: "Lab" });
+  if (meta.scenario) items.push({ id: "scenario", label: "Incident scenario", ok: health?.scenario ? health.scenario.ok : null, detail: health?.scenario?.detail ?? "checking…", group: "Lab" });
   return items;
 }

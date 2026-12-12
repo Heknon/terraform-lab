@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, ExternalLink, Lock } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { api, type Pack } from "../api";
 import { useLab, type FlatLesson } from "../context";
 import { lessonState, progress, useProgress, type Progress } from "../lib/progress";
@@ -7,9 +7,9 @@ import TopBar from "../components/TopBar";
 import { KindLabel, StateIcon } from "../components/ui";
 
 function nextLesson(lessons: FlatLesson[], p: Progress): FlatLesson | undefined {
-  const open = (l: FlatLesson) => lessonState(p, l.id) === "todo" && !l.pack.locked;
+  const open = (l: FlatLesson) => lessonState(p, l.id) === "todo";
   const last = lessons.findIndex((l) => l.id === p.last);
-  if (last >= 0 && lessonState(p, lessons[last].id) === "todo" && !lessons[last].pack.locked) return lessons[last];
+  if (last >= 0 && lessonState(p, lessons[last].id) === "todo") return lessons[last];
   return lessons.slice(last + 1).find(open) ?? lessons.find(open);
 }
 
@@ -34,13 +34,6 @@ function Track({ pack }: { pack: Pack }) {
         <span className="track-count">{done + known} / {all.length}</span>
         <Bar done={done} known={known} total={all.length} width={88} />
       </header>
-      {pack.locked && (
-        <div className="locked-note">
-          <Lock />
-          <span>Needs the {pack.missing.backends.join(", ")} backend.</span>
-          <code>./lab use {[...pack.missing.backends].join(" ")}</code>
-        </div>
-      )}
       <div className="track-body">
         {pack.modules.map((m) => {
           const ids = m.lessons.map((l) => l.id);
@@ -50,7 +43,7 @@ function Track({ pack }: { pack: Pack }) {
             <div key={m.id} className="module">
               <div className="module-info">
                 <h3>{m.title}</h3>
-                {m.assumes.length > 0 && <p className="assumes">Assumes: {m.assumes.join(", ")}</p>}
+                {m.description && <p className="assumes">{m.description}</p>}
                 {!settled ? (
                   <button className="link-btn" onClick={() => progress.setKnown(ids, true)}>Skip module</button>
                 ) : anyKnown ? (
@@ -60,10 +53,10 @@ function Track({ pack }: { pack: Pack }) {
               <ul className="lesson-list">
                 {m.lessons.map((l) => (
                   <li key={l.id}>
-                    <Link to={`/learn/${l.id}`} onMouseEnter={() => api.prefetchLesson(l.id)} className={`lesson-row ${pack.locked ? "locked" : ""}`} title={l.summary}>
+                    <Link to={`/learn/${l.id}`} onMouseEnter={() => api.prefetchLesson(l.id)} className="lesson-row" title={l.summary}>
                       <StateIcon state={lessonState(p, l.id)} />
                       <span className="title">{l.title}</span>
-                      <span className="meta">{l.kind !== "code" && <KindLabel kind={l.kind} />}<span className="mins">{l.minutes} min</span></span>
+                      <span className="meta">{l.kind !== "config" && <KindLabel kind={l.kind} />}<span className="mins">{l.minutes} min</span></span>
                     </Link>
                   </li>
                 ))}
@@ -84,8 +77,8 @@ export default function Home() {
   const done = lessons.filter((l) => p.completed[l.id]).length;
   const known = lessons.filter((l) => p.known[l.id]).length;
   const started = done + known > 0 || !!p.last;
-  const enabled = meta?.backends.filter((b) => b.enabled) ?? [];
-  const codeLessons = lessons.filter((l) => l.kind === "code").length;
+  const hands = lessons.filter((l) => l.kind === "config" || l.kind === "task").length;
+  const incidents = lessons.filter((l) => l.kind === "incident").length;
 
   return (
     <div className="app">
@@ -95,9 +88,9 @@ export default function Home() {
           {error && <div className="banner">Can't reach the lab API: {error.message}</div>}
           <section className="intro">
             <div className="intro-text">
-              <h1>RabbitMQ, hands on</h1>
+              <h1>Terraform on OpenShift, hands on</h1>
               <p>
-                {total} lessons, {codeLessons} of them in Python with pika, against a real three-node RabbitMQ 3.13 cluster. Each exercise is graded on what the broker actually did.
+                {total} lessons: {hands} you solve with Terraform 1.17 against a real OpenShift (MicroShift) cluster{incidents ? <>, and {incidents} incidents on a shared platform</> : null}. Every exercise is graded on what Terraform planned and what the cluster actually holds.
               </p>
             </div>
             {next && (
@@ -114,22 +107,16 @@ export default function Home() {
             )}
           </section>
 
-          {enabled.length > 0 && (
-            <div className="stack-strip" aria-label="Backends">
-              {enabled.map((b) => {
-                const h = health?.backends[b.id];
-                const ok = h ? Object.values(h).every((c) => c.ok) : null;
-                return (
-                  <div key={b.id} className="strip-item">
-                    <span className={`dot ${ok == null ? "dot-idle" : ok ? "dot-ok" : "dot-err"}`} title={ok == null ? "checking" : ok ? "healthy" : "unreachable"} />
-                    <span className="strip-name">{b.title}</span>
-                    {b.links.slice(0, 2).map((l) => <a key={l.id} href={l.url} target="_blank" rel="noreferrer">{l.label}<ExternalLink /></a>)}
-                  </div>
-                );
-              })}
-              <Link to="/stack" className="strip-more">Pipeline &amp; plugins<ArrowRight /></Link>
-            </div>
-          )}
+          <div className="stack-strip" aria-label="Lab">
+            {[{ id: "cluster", label: "OpenShift (MicroShift)", h: health?.cluster }, { id: "runner", label: "Runner", h: health?.runner }].map((x) => (
+              <div key={x.id} className="strip-item">
+                <span className={`dot ${!x.h ? "dot-idle" : x.h.ok ? "dot-ok" : "dot-err"}`} title={!x.h ? "checking" : x.h.ok ? "healthy" : x.h.detail} />
+                <span className="strip-name">{x.label}</span>
+              </div>
+            ))}
+            {meta && <div className="strip-item"><span className="subtle">workspace</span><span className="mono">{meta.ws}</span></div>}
+            <Link to="/stack" className="strip-more">Stack<ArrowRight /></Link>
+          </div>
 
           {course.map((pack) => <Track key={pack.id} pack={pack} />)}
         </div>

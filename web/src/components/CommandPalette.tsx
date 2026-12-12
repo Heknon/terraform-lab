@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FlaskConical, Home, Layers, Moon } from "lucide-react";
+import { Home, Layers, Moon } from "lucide-react";
 import { useLab } from "../context";
 import { useHotkey } from "../lib/hooks";
 import { lessonState, useProgress } from "../lib/progress";
@@ -9,7 +9,7 @@ import { KindLabel, StateIcon } from "./ui";
 interface Item { id: string; group: string; label: string; sub?: string; icon?: React.ReactNode; run: () => void; keywords: string }
 
 export default function CommandPalette() {
-  const { lessons, paletteOpen, setPaletteOpen, setScenarioOpen, meta } = useLab();
+  const { lessons, paletteOpen, setPaletteOpen } = useLab();
   const p = useProgress();
   const nav = useNavigate();
   const [q, setQ] = useState("");
@@ -31,8 +31,7 @@ export default function CommandPalette() {
       keywords: `${l.title} ${l.summary} ${l.module.title} ${l.pack.title} ${l.concepts.join(" ")}`.toLowerCase(),
     }));
     out.push({ id: "home", group: "Go to", label: "Course overview", icon: <Home />, run: close(() => nav("/")), keywords: "home course overview" });
-    out.push({ id: "stack", group: "Go to", label: "Stack, pipeline & plugins", icon: <Layers />, run: close(() => nav("/stack")), keywords: "stack plugins collector pipeline backends" });
-    if (meta?.scenario) out.push({ id: "scenario", group: "Actions", label: "Open scenario controls", sub: "traffic & chaos", icon: <FlaskConical />, run: close(() => setScenarioOpen(true)), keywords: "scenario chaos traffic load latency errors" });
+    out.push({ id: "stack", group: "Go to", label: "Stack: cluster, runner, lesson packs", icon: <Layers />, run: close(() => nav("/stack")), keywords: "stack cluster runner packs openshift microshift" });
     out.push({ id: "theme", group: "Actions", label: "Toggle dark / light", icon: <Moon />, run: close(() => {
       const el = document.documentElement;
       const next = el.dataset.theme === "light" ? "dark" : "light";
@@ -40,7 +39,7 @@ export default function CommandPalette() {
       try { localStorage.setItem("sl-theme", next); } catch { /* ignore */ }
     }), keywords: "theme dark light mode" });
     return out;
-  }, [lessons, p, nav, setPaletteOpen, setScenarioOpen, meta]);
+  }, [lessons, p, nav, setPaletteOpen]);
 
   const filtered = useMemo(() => {
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean);

@@ -127,10 +127,10 @@ export default function ActivityPanel({ lesson }: { lesson: Lesson }) {
             {a.status === "aborted" ? a.reason
               : a.status === "stopped" ? a.reason
               : isExperiment ? (a.hypothesis_held ? "Hypothesis held: steady state stayed within the threshold." : "Hypothesis rejected: steady state crossed the threshold.")
-              : "Incident over. The data stays in the backends, so you can keep investigating."}
+              : "Incident over. The cluster, the repository and the CI logs stay as they are until the next reset, so you can keep investigating."}
           </span>
         )}
-        {other && <span className="activity-status"><span className="dot dot-warn" />{other.by} is running “{other.title}” ({fmtClock(Math.max(0, other.ends - other.now))} left). The shop is shared, so wait for it to finish.</span>}
+        {other && <span className="activity-status"><span className="dot dot-warn" />{other.by} is running “{other.title}” ({fmtClock(Math.max(0, other.ends - other.now))} left). The scenario is shared, so wait for it to finish.</span>}
       </div>
       {isExperiment && a && a.samples.length > 0 && (
         <div className="steady">

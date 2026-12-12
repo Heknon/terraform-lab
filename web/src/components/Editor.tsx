@@ -6,11 +6,8 @@ import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { classHighlighter } from "@lezer/highlight";
-import { python } from "@codemirror/lang-python";
 import { yaml } from "@codemirror/lang-yaml";
-import { LanguageType, PromQLExtension } from "@prometheus-io/codemirror-promql";
-import { esqlLanguage } from "../lib/languages";
-import { pythonCompletions, pythonIntelligence } from "../lib/pythonIntel";
+import { hcl, shell } from "../lib/languages";
 
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--bg-sunken)", color: "var(--text)" },
@@ -48,7 +45,7 @@ const theme = EditorView.theme({
   ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--err)" },
 });
 
-export type EditorLanguage = "python" | "metricsql" | "promql" | "esql" | "logsql" | "yaml" | "text";
+export type EditorLanguage = "hcl" | "yaml" | "json" | "shell" | "markdown" | "text";
 
 interface Props {
   value: string;
@@ -61,30 +58,19 @@ interface Props {
   readOnly?: boolean;
   compact?: boolean;
   placeholder?: string;
-  promqlUrl?: string;
   autoFocus?: boolean;
-  /** Python only: completions, signature help and hover docs from the lab server. */
-  intellisense?: boolean;
 }
 
-function languageExtension(lang: EditorLanguage, promqlUrl?: string): Extension {
+function languageExtension(lang: EditorLanguage): Extension {
   switch (lang) {
-    case "python": return python();
+    case "hcl": return hcl();
     case "yaml": return yaml();
-    case "esql": return esqlLanguage;
-    case "metricsql":
-    case "promql": {
-      // MetricsQL is a superset of PromQL: keep PromQL highlighting and completion,
-      // but turn the linter off so MetricsQL-only syntax isn't flagged.
-      const ext = new PromQLExtension().activateLinter(false);
-      if (promqlUrl) ext.setComplete({ remote: { url: promqlUrl, lookbackInterval: 3600_000 } });
-      return ext.asExtension(LanguageType.PromQL);
-    }
+    case "shell": return shell();
     default: return [];
   }
 }
 
-export default function Editor({ value, onChange, language, onRun, onSave, readOnly, compact, placeholder, promqlUrl, autoFocus, intellisense }: Props) {
+export default function Editor({ value, onChange, language, onRun, onSave, readOnly, compact, placeholder, autoFocus }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const handlers = useRef({ onChange, onRun, onSave });
@@ -97,7 +83,6 @@ export default function Editor({ value, onChange, language, onRun, onSave, readO
       { key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave?.(); return true; } },
       { key: "Shift-Enter", preventDefault: true, run: () => { if (!compact) return false; handlers.current.onRun?.(); return true; } },
     ]);
-    const intel = !!intellisense && language === "python";
     const extensions: Extension[] = [
       runKey,
       history(),
@@ -105,21 +90,17 @@ export default function Editor({ value, onChange, language, onRun, onSave, readO
       indentOnInput(),
       bracketMatching(),
       closeBrackets(),
-      // Python with intellisense: the server's completions replace the language's
-      // own (local names and keywords), which Jedi also covers, so nothing is listed twice.
-      intel ? autocompletion({ icons: false, override: [pythonCompletions], activateOnTypingDelay: 60 }) : autocompletion({ icons: false }),
-      ...(intel ? pythonIntelligence(!readOnly) : []),
+      autocompletion({ icons: false }),
       // Tooltips (completion docs, hover, signatures) live at page level so the
       // panes' overflow clipping can't hide them; the theme classes come along.
       tooltips({ parent: document.body }),
       highlightSelectionMatches(),
       syntaxHighlighting(classHighlighter),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, indentWithTab]),
-      languageExtension(language, promqlUrl),
-      // CodeMirror's default indent unit is 2 spaces; Python (PEP 8, and every
-      // starter here) uses 4, so Enter and Tab must too. YAML keeps 2.
-      indentUnit.of(language === "python" ? "    " : "  "),
-      EditorState.tabSize.of(language === "python" ? 4 : 2),
+      languageExtension(language),
+      // terraform fmt indents with two spaces.
+      indentUnit.of("  "),
+      EditorState.tabSize.of(2),
       theme,
       EditorView.updateListener.of((u) => { if (u.docChanged) handlers.current.onChange?.(u.state.doc.toString()); }),
       EditorState.readOnly.of(!!readOnly),
@@ -134,7 +115,7 @@ export default function Editor({ value, onChange, language, onRun, onSave, readO
     return () => { v.destroy(); view.current = null; };
     // Recreate only when the language or mode changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language, readOnly, compact, promqlUrl, intellisense]);
+  }, [language, readOnly, compact]);
 
   // Keep external value changes (reset, reveal solution) in sync.
   useEffect(() => {

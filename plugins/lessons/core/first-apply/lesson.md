@@ -23,7 +23,7 @@ checks:
   - id: content
     type: probe
     title: pet.txt holds the name Terraform generated
-    run: test "$(cat pet.txt)" = "$(terraform output -raw pet_name)"
+    run: test -s pet.txt && test "$(cat pet.txt)" = "$(terraform output -raw pet_name)"
     fail: pet.txt and the `pet_name` output differ. Write `random_pet.name.id` into the file, and add the `pet_name` output.
   - id: saved-plan
     type: console

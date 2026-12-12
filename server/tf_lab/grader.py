@@ -527,7 +527,7 @@ async def check_http(c: dict, g: Grade) -> dict:
     tries = int(c.get("retries", 10))
     r = {}
     for i in range(tries):
-        r = await g.lab.cluster.http(host, path)
+        r = await g.lab.cluster.http(host, path, c.get("scheme", "http"))
         if r["status"] == want and (not c.get("contains") or c["contains"] in r["body"]):
             g.observed.setdefault("http", []).append({"host": host, "status": r["status"], "ms": r["ms"]})
             return result(c, PASS, c.get("pass", f"`{host}{path}` answered {r['status']} through the router."))

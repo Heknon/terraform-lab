@@ -160,7 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         user = getattr(request.state, "user", None)
         ws = ws_for(user.id if (user and settings.auth == "accounts") else None, settings.default_ws)
         return {
-            "version": __version__, "runner": lab.runner.mode, "ws": ws, "apps_domain": f"{ws}.{settings.apps_domain}",
+            "version": __version__, "runner": lab.runner.mode, "ws": ws, "apps_domain": settings.apps_domain,
             "scenario": lab.scenario.public() if lab.scenario else None, "plugin_errors": lab.registry.errors,
             "bootstrap": lab.bootstrapped, "environment": settings.environment,
         }
@@ -405,10 +405,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return out
 
     @app.get("/api/activity")
-    async def activity() -> dict:
+    async def activity(lesson: str | None = None) -> dict:
         if not lab.drills:
-            return {"activity": None, "scenario": None}
-        return {"activity": lab.drills.state(), "scenario": lab.scenario.status() if lab.scenario else None}
+            return {"current": None, "last": None}
+        last = lab.drills.last.get(lesson) if lesson else None
+        return {"current": lab.drills.state(), "last": last.public() if last and last is not lab.drills.current else None}
 
     @app.post("/api/lessons/{pack}/{slug}/start")
     async def start_activity(pack: str, slug: str, request: Request) -> dict:

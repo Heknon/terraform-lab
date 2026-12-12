@@ -1,35 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, CheckCircle2, ClipboardCheck, XCircle } from "lucide-react";
-import { api, type Backend, type CheckResult, type Lesson } from "../api";
-import { useLab } from "../context";
-import { BackendLogo, InlineCode } from "./ui";
-import Editor from "./Editor";
-
-/** Links into backend UIs that a lesson asks you to use, e.g. `elastic:apm`. */
-export function ToolLinks({ tools }: { tools: string[] }) {
-  const { meta } = useLab();
-  const resolved = tools.flatMap((t) => {
-    const [bid, lid] = t.split(":");
-    const b = meta?.backends.find((x) => x.id === bid && x.enabled);
-    const l = b?.links.find((x) => x.id === lid) ?? (lid ? undefined : b?.links[0]);
-    return b && l ? [{ b, l }] : [];
-  });
-  if (!resolved.length) return null;
-  return (
-    <div className="tools">
-      {resolved.map(({ b, l }) => (
-        <a key={b.id + l.id} className="tool-link" href={l.url} target="_blank" rel="noreferrer">
-          <BackendLogo backend={b as Backend} />
-          <span className="t">{l.label}</span>
-          <ArrowUpRight />
-        </a>
-      ))}
-    </div>
-  );
-}
+import { CheckCircle2, XCircle } from "lucide-react";
+import { api, type CheckResult, type Lesson } from "../api";
+import { InlineCode } from "./ui";
 
 function timeToEpochMs(value: string): string {
-  // "HH:MM" or "HH:MM:SS" today, in the browser's time zone, as Grafana shows it.
+  // "HH:MM" or "HH:MM:SS" today, in the browser's time zone (as git log and the CI log show it).
   const [h, m, s = "0"] = value.split(":");
   const d = new Date();
   d.setHours(Number(h), Number(m), Number(s), 0);
@@ -37,7 +12,7 @@ function timeToEpochMs(value: string): string {
   return String(d.getTime());
 }
 
-export function QuizWorkbench({ lesson, onChecks, header }: { lesson: Lesson; onChecks: (c: CheckResult[]) => void; header?: React.ReactNode }) {
+export function QuizWorkbench({ lesson, onChecks, header }: { lesson: Lesson; onChecks: (c: CheckResult[], busy: boolean) => void; header?: React.ReactNode }) {
   const questions = lesson.quiz?.questions ?? [];
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [text, setText] = useState<Record<string, string>>({});
@@ -49,27 +24,27 @@ export function QuizWorkbench({ lesson, onChecks, header }: { lesson: Lesson; on
       id: q.id, title: `Question ${i + 1}`, type: "answer",
       status: results[q.id]?.correct ? "pass" : "fail",
       detail: results[q.id] && !results[q.id].correct ? results[q.id].explanation : "",
-    })));
+    })), false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results]);
 
+  const [pending, setPending] = useState<string | null>(null);
   const submit = async (qid: string, multiple?: boolean, isText?: boolean, kind?: string) => {
     const raw = isText ? [text[qid] ?? ""] : answers[qid] ?? [];
     const picked = kind === "time" ? [timeToEpochMs(raw[0])] : raw;
-    const res = await api.answer(lesson.id, qid, multiple ? picked : picked[0] ?? "");
-    setResults((r) => ({ ...r, [qid]: { ...res, picked } }));
+    setPending(qid);
+    try {
+      const res = await api.answer(lesson.id, qid, multiple ? picked : picked[0] ?? "");
+      setResults((r) => ({ ...r, [qid]: { ...res, picked } }));
+    } catch (e) {
+      setResults((r) => ({ ...r, [qid]: { correct: false, explanation: (e as Error).message, picked } }));
+    } finally { setPending(null); }
   };
 
   return (
     <div className="workbench" style={{ overflow: "auto" }}>
       <div className="quiz">
         {header}
-        {lesson.tools.length > 0 && (
-          <div>
-            <div className="section-label">Open</div>
-            <ToolLinks tools={lesson.tools} />
-          </div>
-        )}
         {questions.map((q, i) => {
           const res = results[q.id];
           const picked = answers[q.id] ?? [];
@@ -80,14 +55,15 @@ export function QuizWorkbench({ lesson, onChecks, header }: { lesson: Lesson; on
                 <div className="row">
                   <input className="input" type="time" step={1} value={text[q.id] ?? ""} onChange={(e) => setText((t) => ({ ...t, [q.id]: e.target.value }))} aria-label="Time" />
                   <button className="btn" onClick={() => submit(q.id, false, true, "time")} disabled={!text[q.id]}>Check</button>
-                  <span className="subtle" style={{ fontSize: 12.5 }}>Your local time, as Grafana shows it</span>
+                  <span className="subtle" style={{ fontSize: 12.5 }}>Your local time</span>
                 </div>
-              ) : q.kind === "query" ? (
-                <div className="stack" style={{ gap: 8 }}>
-                  <div className="inline-editor"><Editor value={text[q.id] ?? ""} onChange={(v) => setText((t) => ({ ...t, [q.id]: v }))} language="metricsql" compact placeholder={q.placeholder ?? "MetricsQL that shows it"} onRun={() => submit(q.id, false, true)} /></div>
-                  <div className="row"><button className="btn" onClick={() => submit(q.id, false, true)} disabled={!text[q.id]}>Check query</button></div>
+              ) : q.kind === "evidence" ? (
+                <div className="row">
+                  <span className="term-prompt mono">$</span>
+                  <input className="input grow mono" value={text[q.id] ?? ""} placeholder={q.placeholder ?? "a read-only command that shows it"} onChange={(e) => setText((t) => ({ ...t, [q.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") submit(q.id, false, true); }} spellCheck={false} />
+                  <button className="btn" onClick={() => submit(q.id, false, true)} disabled={!text[q.id] || pending === q.id}>{pending === q.id ? <span className="spinner" /> : null}Run and check</button>
                 </div>
-              ) : q.input === "text" ? (
+              ) : q.input === "text" || q.kind === "live" ? (
                 <div className="row">
                   <input className="input grow" value={text[q.id] ?? ""} placeholder="Your answer" onChange={(e) => setText((t) => ({ ...t, [q.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") submit(q.id, false, true); }} />
                   <button className="btn" onClick={() => submit(q.id, false, true)} disabled={!text[q.id]}>Check</button>
@@ -126,35 +102,6 @@ export function QuizWorkbench({ lesson, onChecks, header }: { lesson: Lesson; on
             </div>
           );
         })}
-      </div>
-    </div>
-  );
-}
-
-export function TaskWorkbench({ lesson, onChecks }: { lesson: Lesson; onChecks: (c: CheckResult[]) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [checks, setChecks] = useState<CheckResult[] | null>(null);
-  useEffect(() => setChecks(null), [lesson.id]);
-  const verify = async () => {
-    setBusy(true);
-    try {
-      const res = await api.verify(lesson.id);
-      setChecks(res.checks);
-      onChecks(res.checks);
-    } finally { setBusy(false); }
-  };
-  return (
-    <div className="workbench" style={{ overflow: "auto" }}>
-      <div className="quiz">
-        <ToolLinks tools={lesson.tools} />
-        <div className="row">
-          <button className="btn btn-primary" onClick={verify} disabled={busy}>{busy ? <span className="spinner" /> : <ClipboardCheck />}Verify</button>
-          {checks && (
-            <span className={checks.every((c) => c.status === "pass") ? "run-status ok" : "run-status err"}>
-              {checks.filter((c) => c.status === "pass").length} of {checks.length} checks pass
-            </span>
-          )}
-        </div>
       </div>
     </div>
   );

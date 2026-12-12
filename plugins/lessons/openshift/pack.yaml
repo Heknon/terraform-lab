@@ -1,0 +1,9 @@
+id: openshift
+title: Terraform on OpenShift
+description: Namespaces, apps, Routes, SCCs, quotas, config, secrets, ownership conflicts, storage and Helm, on a real OpenShift (MicroShift) cluster.
+order: 3
+modules:
+  - id: basics
+    title: Projects and apps
+    description: Get an app running and reachable, and learn what OpenShift adds on top of Kubernetes.
+    lessons: [deploy-app]

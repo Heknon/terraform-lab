@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, Check, ClipboardCheck, Code2, FlaskConical, HelpCircle, Siren, Search as SearchIcon, Activity, BarChart3, ScrollText } from "lucide-react";
-import type { Backend, Capability, LessonKind } from "../api";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, ClipboardCheck, Code2, FlaskConical, HelpCircle, Siren } from "lucide-react";
+import type { LessonKind } from "../api";
 import type { LessonState } from "../lib/progress";
 
 /** A single quiet line where content will appear. */
@@ -17,30 +17,15 @@ export function StateIcon({ state, current }: { state: LessonState; current?: bo
 }
 
 const KIND: Record<LessonKind, { icon: ReactNode; label: string }> = {
-  code: { icon: <Code2 />, label: "Code" },
   config: { icon: <Code2 />, label: "Config" },
   experiment: { icon: <FlaskConical />, label: "Experiment" },
   incident: { icon: <Siren />, label: "Incident" },
-  query: { icon: <SearchIcon />, label: "Query" },
   quiz: { icon: <HelpCircle />, label: "Quiz" },
   task: { icon: <ClipboardCheck />, label: "Hands-on" },
-  read: { icon: <BookOpen />, label: "Read" },
 };
 export function KindLabel({ kind }: { kind: LessonKind }) {
-  const k = KIND[kind] ?? KIND.read;
+  const k = KIND[kind] ?? KIND.config;
   return <span className="kind-icon">{k.icon}{k.label}</span>;
-}
-
-export const SIGNAL_ICON: Record<Capability, ReactNode> = { traces: <Activity />, metrics: <BarChart3 />, logs: <ScrollText /> };
-export function SignalBadge({ signal }: { signal: Capability }) {
-  const cls = signal === "traces" ? "badge-trace" : signal === "metrics" ? "badge-metric" : "badge-log";
-  return <span className={`badge ${cls}`}>{signal}</span>;
-}
-
-/** A plain colour swatch that identifies a backend (no fake logo, no initials). */
-export function BackendLogo({ backend, size = 10 }: { backend: Pick<Backend, "title" | "color">; size?: number }) {
-  const style: CSSProperties = { width: size, height: size, background: backend.color ?? "var(--text-3)" };
-  return <span className="swatch" style={style} aria-hidden />;
 }
 
 /** Resizable two-pane split. Sizes persist per `id`. */
