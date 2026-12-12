@@ -228,20 +228,24 @@ class Scenario:
         plan_file.unlink(missing_ok=True)
 
         async def killer(proc):
-            # A runner that vanishes mid-apply: SIGKILL once the apply holds the state lock.
-            # The plan takes the lock too, so wait for its saved plan first: only then is
-            # the lock (and the Lease's lock-info) the apply's.
-            for _ in range(2000):
-                if plan_file.exists():
-                    break
-                await asyncio.sleep(0.2)
-            for _ in range(600):
-                c, _ = await self.oc("get", "lease", "-n", STATE_NS, f"lock-tfstate-{workspace}-kestrel", timeout=10)
-                if c == 0:
-                    await asyncio.sleep(0.5)
-                    _killpg(proc)
-                    return
-                await asyncio.sleep(0.3)
+            # A runner that vanishes mid-apply: SIGKILL the moment the apply holds the state lock.
+            # The plan takes the lock too, and unlocking only clears the Lease's holderIdentity,
+            # so watch for a holder appearing after the saved plan exists. A watch, not polling:
+            # a one-resource apply holds the lock for about a second.
+            lease = f"lock-tfstate-{workspace}-kestrel"
+            w = await asyncio.create_subprocess_exec(
+                "oc", "get", "lease", "-n", STATE_NS, "--watch", "--output-watch-events",
+                "-o", "jsonpath={.object.metadata.name} {.object.spec.holderIdentity}{\"\\n\"}",
+                env=self._env(True), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True)
+            try:
+                while line := await w.stdout.readline():
+                    name, _, holder = line.decode().strip().partition(" ")
+                    if name == lease and holder and plan_file.exists():
+                        _killpg(proc)
+                        return
+            finally:
+                _killpg(w)
 
         code, out = await self.sh(cmd, timeout=600, on_start=killer if kill_after_lock else None)
         if kill_after_lock and code in (-9, 137, -1):
