@@ -42,6 +42,7 @@ checks:
     namespace: "{ws}-shop"
     name: release
     expect: {data.version: 2.3.0}
+    hint: "Releasing the lock is half the job: apply, so `release` ships."
   - id: clean
     type: plan
     title: The plan is clean

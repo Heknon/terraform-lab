@@ -33,7 +33,7 @@ checks:
       - {name: no-team-line, dir: variants/no-team-line, expect: fail, why: "the file has no TEAM= line"}
 hints:
   - "`run \"name\" { command = plan  assert { condition = ...  error_message = \"...\" } }`. Inside a run, refer to the module's resources as in its own code: `local_file.env.filename`."
-  - "`command = plan` is enough for values you set (filename, length). The content includes the generated password, which is unknown until apply: use `command = apply` for that run. With mock providers, apply is free."
+  - "`command = plan` is enough for values you set (filename, length). The content includes the generated password, which is unknown until apply: use `command = apply` for that run (a plan only knows the string's literal prefix). With mock providers, apply is free."
   - "`variables { ... }` at the top of the file applies to every run. A run can override it with its own `variables` block."
 ---
 

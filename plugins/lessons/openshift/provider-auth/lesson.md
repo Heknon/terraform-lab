@@ -31,6 +31,7 @@ checks:
     namespace: "{ws}-web"
     name: settings
     expect: {data.log_level: info}
+    hint: "Only your own identity may create `{ws}-web`. Keep the default provider on context `lab`, and add the deployer as a second configuration with an `alias`."
   - id: release
     type: k8s
     title: The deployer created `release` in `team-{ws}`

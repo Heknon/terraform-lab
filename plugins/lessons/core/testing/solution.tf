@@ -25,8 +25,10 @@ run "password_is_long_enough" {
 }
 
 run "first_line_names_the_team" {
-  # The content includes the generated password, which is only known after
-  # apply. With mock providers, "apply" creates nothing real.
+  # The content includes the generated password, which isn't known until
+  # apply. (This assertion would pass at plan too: Terraform tracks the known
+  # prefix of an unknown string. One on the password itself would not.)
+  # With mock providers, "apply" creates nothing real.
   command = apply
 
   assert {

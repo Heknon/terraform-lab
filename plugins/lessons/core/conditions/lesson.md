@@ -23,7 +23,7 @@ checks:
   - id: bad-replicas
     type: probe
     title: "`replicas=0` and `replicas=11` are rejected"
-    run: "! terraform plan -input=false -no-color -var replicas=0 >/dev/null 2>&1 && ! terraform plan -input=false -no-color -var replicas=11 2>&1 | tee /dev/stderr | grep -q 'No changes\\|will be created'"
+    run: "! terraform plan -input=false -no-color -var replicas=0 >/dev/null 2>&1 && ! terraform plan -input=false -no-color -var replicas=11"
     fail: "Both `-var replicas=0` and `-var replicas=11` should fail the plan. Add a `validation` block to `replicas`."
   - id: prod-two
     type: probe

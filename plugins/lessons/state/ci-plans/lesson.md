@@ -30,6 +30,7 @@ checks:
     type: console
     title: The hotfix shipped only `flags`
     regex: terraform apply\b.*-target=?\s*kubernetes_config_map_v1\.flags
+    hint: "Ship the hotfix alone: `terraform apply -target=kubernetes_config_map_v1.flags`, so `prices` waits for its review."
   - id: stale
     type: console
     title: Applying the reviewed plan after the hotfix was refused

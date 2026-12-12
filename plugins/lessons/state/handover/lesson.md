@@ -35,6 +35,7 @@ checks:
     namespace: "{ws}-analytics"
     name: dashboards
     same_uid: true
+    hint: "Each handed-over resource needs its own `removed` block. One you leave out of both the code and the `removed` blocks is planned for destruction."
   - id: forgotten
     type: state
     title: This state no longer holds either

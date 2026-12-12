@@ -47,6 +47,21 @@ checks:
       [ "$got" != 200 ]
     timeout: 120
     fail: A pod in `{ws}-batch` reached the shop. An allow rule is wider than it looks; an empty `namespace_selector {}` means *every* namespace.
+  - id: scope
+    type: probe
+    title: No allow rule admits every namespace
+    run: |
+      oc get networkpolicy -n $WS-shop -o json | jq -e '
+        [.items[] | .metadata.name as $n | .spec.ingress[]? |
+         select((has("from") | not) or (.from | length == 0) or any(.from[]; . == {} or (.namespaceSelector == {} and (has("podSelector") | not)))) | $n]
+        | if length == 0 then true else ("too wide: " + join(", ") | halt_error) end' >/dev/null
+    fail: An ingress rule has no `from`, or a `from` with an empty `namespace_selector {}`. Both mean *every* namespace, so the deny-all no longer denies anything. Select the router's namespace by its label.
+  - id: pod-port
+    type: probe
+    title: Allow rules name the pods' port, not the Service's
+    run: |
+      oc get networkpolicy -n $WS-shop -o json | jq -e '[.items[].spec.ingress[]?.ports[]?.port | tostring] | all(. != "80")' >/dev/null
+    fail: A rule allows port 80, the Service's port. NetworkPolicy sees the packet after the Service translated it, on the pod's port (8080), so the router is still refused.
   - id: clean
     type: plan
     title: The plan is clean
