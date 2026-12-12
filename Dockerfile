@@ -29,9 +29,12 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
  && curl -fsSL "https://mirror.openshift.com/pub/openshift-v4/${ocarch}/clients/ocp/${OC_CHANNEL}/openshift-client-linux.tar.gz" | tar -xz oc \
  && ln -s oc kubectl
 COPY deploy/terraform/providers.tf /mirror-src/providers.tf
+COPY deploy/terraform/extra/providers.tf /mirror-src/extra/providers.tf
 RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export SSL_CERT_FILE=/run/secrets/ca_bundle; fi; \
-    cd /mirror-src && /out/terraform providers mirror -platform=linux_${TARGETARCH:-amd64} /opt/tf-mirror
+    for d in /mirror-src /mirror-src/extra; do \
+      (cd $d && /out/terraform providers mirror -platform=linux_${TARGETARCH:-amd64} /opt/tf-mirror) || exit 1; \
+    done
 
 FROM ${REGISTRY}library/python:3.13-slim
 ENV PYTHONUNBUFFERED=1 \

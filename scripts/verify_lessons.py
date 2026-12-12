@@ -58,6 +58,11 @@ class Client:
         current = {f["path"] for f in self.http.get(f"/api/lessons/{lid}/workspace").json()["files"]}
         return self.job(self.post(f"/api/lessons/{lid}/run", {"files": files, "delete": sorted(current - set(files) - {p for p in current if p.startswith("terraform.tfstate")})}))
 
+    def save(self, lid: str, files: dict[str, str]) -> None:
+        """Write files without running anything (task lessons edit, then use the console)."""
+        r = self.http.put(f"/api/lessons/{lid}/files", json={"files": files, "delete": []})
+        r.raise_for_status()
+
     def command(self, lid: str, line: str) -> dict:
         return self.job(self.post(f"/api/lessons/{lid}/command", {"line": line}))
 
@@ -75,6 +80,9 @@ def attempt(c: Client, lesson, files: dict[str, str] | None, commands: list[str]
     if lesson.kind == "config" and files is not None:
         r = c.run(lid, files)
         log(f"  run exit {r['exit_code']}")
+    elif files:
+        c.save(lid, files)
+        log(f"  saved {', '.join(sorted(files))}")
     for line in commands:
         r = c.command(lid, line)
         log(f"  $ {line[:100]} -> {r['exit_code']}")
@@ -112,7 +120,11 @@ def main() -> int:
                 log(f"  starter: {len(fails)}/{len(checks)} checks fail -> {row['starter']}")
                 if not fails:
                     failed += 1
-            checks = attempt(c, lesson, lesson.solution_files() if lesson.kind == "config" else None, lesson.solution_commands(), log)
+            sol = lesson.solution_files()
+            if lesson.kind != "config":  # only the files the solution changes
+                start = lesson.starter_files()
+                sol = {k: v for k, v in sol.items() if start.get(k) != v}
+            checks = attempt(c, lesson, sol, lesson.solution_commands(), log)
             bad = [x for x in checks if x["status"] != "pass"]
             row["solution"] = "PASS" if not bad and checks else "FAIL"
             for x in bad:

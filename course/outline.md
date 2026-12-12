@@ -22,7 +22,7 @@
 | core/first-apply | Plan, read, apply | config | happy | 8 | core-workflow, provider-requirements, saved-plans | nothing | `target/terraform/internal/command/apply.go#ApplyCommand`, `target/terraform/internal/command/jsonplan/plan.go:220` | `main.tf` with `random_pet` and `local_file`, applied from a saved plan | state holds both resources; the file holds the pet name; the console ran `plan -out` before `apply tfplan` |
 | core/variables | Variables, expressions and outputs | config | options | 10 | variables-outputs, expressions, dynamic-blocks | Plan, read, apply | `target/terraform/internal/command/arguments/vars.go:25`, `target/terraform/internal/lang/langrefs/references.go` | typed variables, a `for` expression reshaping a team list into a map, outputs | `terraform output -json` equals the expected map; a probe with `-var` overrides tfvars |
 | core/dependencies | Order without `depends_on` | config | failure | 8 | dependency-graph | Plan, read, apply | `target/terraform/internal/command/graph.go#GraphCommand` | references instead of a hard-coded name | a probe destroys and re-applies from empty with `-parallelism=10` and succeeds |
-| core/providers-and-locks | Provider versions and the lock file | task | failure | 8 | provider-requirements, lock-file | Plan, read, apply | `target/terraform/internal/depsfile/locks.go#Locks`, `target/terraform/internal/command/providers_lock.go#ProvidersLockCommand` | commands and a version constraint | lock file pins the expected version and has hashes for `linux_amd64` and `darwin_arm64` |
+| core/providers-and-locks | Provider versions and the lock file | task | failure | 8 | provider-requirements, lock-file | Plan, read, apply | `target/terraform/internal/depsfile/locks.go#Locks`, `target/terraform/internal/command/providers_lock.go#ProvidersLockCommand` | commands and a version constraint | lock file pins 3.9.1 under the new constraint; `init -upgrade` was run; the managed resource is unchanged |
 
 ### Module: core/shape: Many of a thing, and rules about them
 
@@ -42,8 +42,8 @@
 
 | id | Title | Kind | Stage | Min | Concepts | Assumes | Sources | Learner produces | Checks observe |
 |---|---|---|---|---|---|---|---|---|---|
-| core/modules | Extract a module and pin it | config | happy | 12 | modules, module-sources, moved-blocks | Variables, expressions and outputs | `target/terraform/internal/configs/module_merge.go`, `target/terraform/internal/addrs/module_package.go` | `modules/team/`, two calls, `moved` blocks and a pinned git source | state addresses under `module.team["..."]`; zero deletes; `modules.json` resolves the pinned ref |
-| core/testing | Test a module with `terraform test` | config | options | 12 | terraform-test | Extract a module and pin it | `target/terraform/internal/command/test.go#TestCommand`, `target/terraform/internal/configs/mock_provider.go:305` | `tests/team.tftest.hcl` with `mock_provider` | the learner's tests pass on the correct module and fail on three broken versions |
+| core/modules | Extract a module | config | happy | 12 | modules, module-sources, moved-blocks | Variables, expressions and outputs | `target/terraform/internal/configs/module_merge.go`, `target/terraform/internal/addrs/module_package.go` | `modules/team/`, a `for_each` call, `moved` blocks | state addresses under `module.team["..."]`; passwords unchanged; plan clean |
+| core/testing | Test a module with `terraform test` | config | options | 12 | terraform-test | Extract a module | `target/terraform/internal/command/test.go#TestCommand`, `target/terraform/internal/configs/mock_provider.go:305` | `tests/team.tftest.hcl` with `mock_provider` | the learner's tests pass on the correct module and fail on three broken versions |
 
 ### Module: state/live: Changing live infrastructure
 
