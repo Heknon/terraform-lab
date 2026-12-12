@@ -603,9 +603,15 @@ async def check_console(c: dict, g: Grade) -> dict:
     history = [h for h in history if h.get("t", 0) >= since]
     rx = re.compile(c["regex"])
     tried = [h for h in history if rx.search(h.get("line", ""))]
-    hits = [h for h in tried if not c.get("succeeded", True) or h.get("code") == 0]
+    if "exit" in c:  # a specific exit code, e.g. 2 from plan -detailed-exitcode
+        hits = [h for h in tried if h.get("code") == c["exit"]]
+    else:
+        hits = [h for h in tried if not c.get("succeeded", True) or h.get("code") == 0]
     ok, need = _count_ok(len(hits), c.get("count"))
     if not ok:
+        if tried and not hits and "exit" in c:
+            last = tried[-1]
+            return result(c, FAIL, c.get("hint", f"`{last['line']}` exited {last.get('code')}, not {c['exit']}."))
         if tried and not hits:
             last = tried[-1]
             return result(c, FAIL, f"You ran `{last['line']}` but it failed: {first_error(last.get('output', '')) if last.get('output') else 'exit ' + str(last.get('code'))}")
