@@ -64,38 +64,57 @@ hints:
   - "`lifecycle { prevent_destroy = true }` makes any plan that would destroy the claim fail, including a replacement."
 ---
 
-Most fields of a PersistentVolumeClaim can't change after creation: the
-**name**, `access_modes`, `storage_class_name`, `volume_name`. In the
-provider's schema they are `ForceNew`, so Terraform plans a
-**replacement**: delete the old claim, create a new one. A new claim binds a
-new, empty volume. With a `Delete` reclaim policy the old volume is
-destroyed too; with `Retain` it survives as `Released`, unreachable without
-an administrator.
+A **PersistentVolumeClaim (PVC)** is a stateful binding to storage. While `labels`, `annotations`, and (on supporting StorageClasses) storage size increases can update in place, Kubernetes treats a PVC's core identity as **immutable**: `metadata.name`, `spec.access_modes`, `spec.storage_class_name`, and `spec.volume_name` cannot be changed after creation.
 
-```
+In the Kubernetes provider schema, those fields are `ForceNew`. Changing any of them causes Terraform to plan a **replacement** (`-/+ destroy and then create replacement`):
+
+```text
   # kubernetes_persistent_volume_claim_v1.orders must be replaced
 -/+ resource "kubernetes_persistent_volume_claim_v1" "orders" {
       ~ metadata {
           ~ name = "orders" -> "orders-data" # forces replacement
 ```
 
-That line is easy to miss in a long plan, which is why claims that hold data
-get a guard:
+Replacing a PVC does not rename the volume — it deletes the old claim and creates a brand-new one that binds a fresh, **empty** PersistentVolume. If the StorageClass reclaim policy is `Delete`, the old volume and its data are wiped immediately. If the policy is `Retain`, the old volume is left `Released` and unreachable by the workload until an administrator intervenes manually.
+
+## Guarding volumes with `prevent_destroy`
+
+In a busy pipeline, a single `# forces replacement` line is easy to overlook. Any resource that backs persistent data should carry a `prevent_destroy` lifecycle guard:
 
 ```hcl
-lifecycle {
-  prevent_destroy = true
+resource "kubernetes_persistent_volume_claim_v1" "db" {
+  metadata {
+    name      = "payments-db"
+    namespace = kubernetes_namespace_v1.payments.metadata[0].name
+    labels    = { "kestrel.io/backup" = "daily" } # updates in place
+  }
+  spec {
+    access_modes = ["ReadWriteOnce"]
+    resources {
+      requests = { storage = "1Gi" }
+    }
+  }
+
+  lifecycle {
+    # Any plan that would destroy or replace this PVC fails with
+    # "Instance cannot be destroyed".
+    prevent_destroy = true
+  }
 }
 ```
 
-Any plan that would destroy the resource, a replacement included, now fails
-with *Instance cannot be destroyed*. The guard is in the code, so removing
-it is a reviewed change. It doesn't protect against `terraform destroy`
-after someone deletes the block, or against deleting the claim with `oc`.
+With `prevent_destroy = true`, Terraform rejects *any* plan that would destroy or replace the PVC before a single API call is sent. Changing a live claim's name or storage class then becomes a deliberate migration rather than an accidental edit: create the new claim alongside the old one, copy the data with a Job (or restore from a snapshot), point the application at the new claim, and only then remove `prevent_destroy` in a reviewed change to retire the old claim.
 
-Renaming a claim that holds data is a migration, not an edit: create the new
-claim, copy with a Job, switch the app, then retire the old one.
+## Production hazards
+
+- **`create_before_destroy` does not save data**: Creating the replacement PVC first still binds a brand-new empty volume and deletes the original claim with your data.
+- **Code guard, not cluster RBAC**: `prevent_destroy` protects against accidental Terraform plans and applies, so removing it goes through code review — but it does not block `oc delete pvc` or someone removing the `lifecycle` block and running `terraform destroy`.
 
 ## Do it
 
-Do the safe half of ticket STOR-88, and guard the claim.
+Setup has already provisioned the `orders` PVC in `{ws}-orders` and written `orders.txt` to its volume. Your starter `main.tf` reflects ticket STOR-88: it changes `claim_name`'s default to `"orders-data"` and adds the `kestrel.io/backup = "daily"` label.
+
+1. Run `terraform plan` **before** pressing **Run** and inspect the `-/+` replacement caused by `metadata.0.name`.
+2. Keep the safe in-place backup label, but set `var.claim_name`'s default back to `"orders"` so the existing claim is not replaced.
+3. Add `lifecycle { prevent_destroy = true }` to `kubernetes_persistent_volume_claim_v1.orders`.
+4. Press **Run** to apply the label in place, then confirm with `terraform plan` and `oc get pvc,pv -n {ws}-orders` that the original claim and its data remain intact.

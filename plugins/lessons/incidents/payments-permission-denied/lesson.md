@@ -15,9 +15,9 @@ incident:
     - {at: {min: 60, max: 180}, fault: true, set: {"ci-apply:namespace-labels": {}}}
     - {after: 40, set: {"pod-restart:payments": {}}}
 hints:
-  - "Start from the pod: `oc logs -n kestrel-payments deploy/web` and `oc get pods -n kestrel-payments -o yaml | grep -i runAsUser`."
-  - "Who owns the ledger file, and which UID does the pod run as now? Compare with the namespace's `openshift.io/sa.scc.uid-range` annotation."
-  - "Nobody touched payments, but CI ran. Read every CI log since this morning, not only the commit titles."
+  - "Start at the failing workload: check `oc logs -n kestrel-payments deploy/web` for the exact error and inspect the pod's runtime identity with `oc get pods -n kestrel-payments -o yaml | grep -i runAsUser`."
+  - "Compare the UID the running pod is using with the namespace's `openshift.io/sa.scc.uid-range` annotation (`oc get ns kestrel-payments -o yaml`) and the ownership reported on `/data`."
+  - "Nobody deployed payments, so widen your timeline to platform CI: list `ci/runs/` and read every run log from this morning in full—look for any diff on namespace annotations, not just the commit titles."
 quiz:
   questions:
     - id: start
@@ -33,7 +33,7 @@ quiz:
         - {id: image, label: "A new image runs as a different user"}
         - {id: readonly, label: "The volume was remounted read-only"}
       answer: uid
-      explanation: "restricted-v2 runs each pod as the first UID of the namespace's `openshift.io/sa.scc.uid-range`. The range changed, the pod restarted as a new UID, and files written by the old one are read-only to it."
+      explanation: "Under OpenShift's `restricted-v2` SCC, admission assigns each new pod the first UID from its namespace's `openshift.io/sa.scc.uid-range` annotation. Running pods keep their original UID until they restart, so the break stays hidden until a restart happens; once the replacement pod starts under the new UID, the persistent ledger file on `/data` is still owned by the old UID and rejects access."
     - id: change
       prompt: Which change made OpenShift assign a new UID range?
       options:
@@ -41,13 +41,13 @@ quiz:
         - {id: label-only, label: "Adding a label to a namespace always assigns a new range"}
         - {id: person, label: "Someone edited the payments namespace by hand"}
       answer: labels
-      explanation: "The namespace config sets `annotations`, so Terraform manages that whole map. Without `ignore_annotations`, the apply removed the `openshift.io/sa.scc.*` annotations, and OpenShift allocated a fresh range. The CI log shows `- \"openshift.io/sa.scc.uid-range\" = ... -> null`."
+      explanation: "Because the namespace resource declares `metadata.annotations`, Terraform assumes ownership of the whole annotations map. Dropping `ignore_annotations` caused Terraform to treat OpenShift's controller-owned `openshift.io/sa.scc.*` annotations as drift and delete them (`-> null`), prompting OpenShift's admission controller to allocate a brand-new UID range for every affected namespace."
     - id: evidence
       kind: evidence
       prompt: "Show it: a command whose output proves Terraform removed the UID range annotation."
       expect_regex: 'openshift\.io/sa\.scc\.uid-range"?\s*=\s*"[0-9]+/[0-9]+"\s*->\s*null'
       hint: "The CI logs are in `ci/runs/`: `grep -rn uid-range ci/runs` searches them all (the console doesn't expand `*`)."
-      explanation: The CI log of that run shows the annotation removed. That's the line to put in the incident report.
+      explanation: "The `- \"openshift.io/sa.scc.uid-range\" = ... -> null` line in the CI log is the causal link for the postmortem: it proves the platform apply stripped OpenShift's annotation well before the pod restart surfaced the failure."
     - id: fix
       prompt: What fixes it, and keeps it fixed?
       options:
@@ -55,18 +55,15 @@ quiz:
         - {id: revert, label: "Revert the labels commit; the old range comes back"}
         - {id: anyuid, label: "Grant payments the anyuid SCC and run as root"}
       answer: both
-      explanation: "Reverting doesn't bring the old range back: OpenShift allocates a new one. Stop Terraform from managing the annotations, then make the files readable by the new UID. Running as root hides the problem and widens every future one."
+      explanation: "A `git revert` will not restore the old UID range because OpenShift allocates new ranges monotonically from its pool. You must first restore `ignore_annotations` (so Terraform stops fighting OpenShift's controller-owned fields), then fix ownership on `/data` with a one-off `chown` Job or a shared `fsGroup`. Granting `anyuid` and running as root masks the bug while widening the blast radius of any future compromise."
 ---
 
-**From the on-call channel, 10:42:** *"payments pods crash with Permission
-denied on /data since this morning. Nobody deployed payments. The image
-hasn't changed in weeks."*
+**From `#payments-oncall`, 10:42:** *"Payments pods are crash-looping with `Permission denied` on `/data` since this morning. Nobody deployed payments, and the container image hasn't changed in weeks."*
 
-Payments writes a ledger to a volume before it starts serving. The traffic
-chart shows payments' availability through the router.
+The `web` Deployment in `kestrel-payments` opens and writes a ledger file on a persistent volume mounted at `/data` before it begins serving requests. The chart tracks payments' availability through the OpenShift router in 10-second windows.
 
-The investigation console works in a checkout of `kestrel-platform`, as a read-only identity: `git log`, `cat ci/runs/0003.log`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, `jq`. Nothing you type there can change the platform.
+Your investigation console opens inside a checkout of `kestrel-platform` with a read-only identity. You can run `git log`, `git show`, `cat ci/runs/<id>.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, and `jq`. Nothing you run can mutate the cluster or state.
 
-Press **Start incident**. Everything is healthy at first; the fault arrives
-at a random time in the first few minutes. Find out what happened and answer
-the questions while it runs.
+**How to investigate:** Start with the failing pod's logs and runtime spec, then line up timestamps between the availability drop, the pod's restart time, and every platform CI run in `ci/runs/`. Remember that a cluster change can land quietly before a workload restarts and feels it.
+
+Press **Start incident**. Everything begins healthy, and the fault arrives at a random point in the first few minutes. Trace the full chain of events and answer the questions while it runs.

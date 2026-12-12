@@ -52,34 +52,58 @@ hints:
   - "`field_manager { force_conflicts = true }` takes the field over. Only do it when Terraform should own it from now on."
 ---
 
-`kubernetes_manifest` doesn't send whole objects. It uses **server-side
-apply (SSA)**: it sends the fields in your manifest, and the API server
-records, per field, which **field manager** set it, in `metadata.managedFields`.
-Terraform's manager is called `Terraform`; `oc create` records `oc`,
-`oc annotate` is `kubectl-annotate`, controllers have their own names.
+Unlike typed resources such as `kubernetes_deployment_v1`, `kubernetes_manifest` can manage any Kubernetes or OpenShift API object — including OpenShift `Route`s and custom resources — by talking to the API server with **Server-Side Apply (SSA)**.
 
-When an apply would change a field that another manager set, SSA refuses:
+With SSA, Terraform does not overwrite the entire object. It sends only the fields declared in your `manifest`, and the API server records **per-field ownership** in `metadata.managedFields`. Every client gets a field manager name: Terraform uses `Terraform`, `oc create` uses `oc`, `oc annotate` uses `kubectl-annotate`, and cluster controllers record their own names.
 
-```
+When Terraform tries to change a field owned by a different manager, the API server refuses the write:
+
+```text
 Apply failed with 1 conflict: conflict with "kubectl-annotate" using
 route.openshift.io/v1: .metadata.annotations.haproxy.router.openshift.io/timeout
 ```
 
-That's protection, not a bug: someone or something else set that value. You
-decide who owns it. When Terraform should, `force_conflicts = true` takes it
-over, and the other manager loses it. When a controller should, leave the
-field out of your manifest.
+That refusal is a safety net: another tool or person set that value, so Kubernetes asks you to decide who owns it going forward.
 
-Three more things set `kubernetes_manifest` apart from typed resources:
+## Adopting an object and taking field ownership
 
-- It **won't adopt** an existing object on create. Use an `import` block, with
-  an ID that names the kind:
-  `apiVersion=route.openshift.io/v1,kind=Route,namespace=...,name=web`.
-- **`computed_fields`** lists paths the server may change after apply, so they
-  aren't drift. The default is `metadata.annotations` and `metadata.labels`.
-  Setting it replaces the default.
-- It needs the API server **at plan time**, to read the kind's schema.
+Bringing a live, hand-created object under `kubernetes_manifest` involves three mechanisms:
+
+1. **Adopt without deleting (`import`)**: `kubernetes_manifest` refuses to create over an object that already exists. Use an `import` block with the provider's four-part ID (`apiVersion`, `kind`, `namespace`, `name`) so Terraform imports the existing object in place instead of replacing it.
+2. **Transfer conflicting fields (`field_manager`)**: Setting `force_conflicts = true` transfers ownership of conflicting fields from the previous manager to `Terraform`.
+3. **Ignore server-populated fields (`computed_fields`)**: Lists field paths that the API server or an OpenShift controller fills in after apply — such as a Route's auto-generated `spec.host` — so Terraform does not flag them as drift.
+
+```hcl
+import {
+  to = kubernetes_manifest.payments_route
+  id = "apiVersion=route.openshift.io/v1,kind=Route,namespace=${local.namespace},name=payments"
+}
+
+resource "kubernetes_manifest" "payments_route" {
+  manifest = {
+    # ... Route manifest without spec.host ...
+  }
+
+  field_manager {
+    force_conflicts = true # claim fields previously set by oc/kubectl
+  }
+
+  # Keep the two defaults alongside any router-populated paths.
+  computed_fields = ["metadata.annotations", "metadata.labels", "spec.host"]
+}
+```
+
+## Gotchas
+
+- **`computed_fields` replaces its defaults**: By default, `kubernetes_manifest` treats `metadata.annotations` and `metadata.labels` as computed. If you set `computed_fields = ["spec.host"]` alone, you drop those defaults and server-added annotations will suddenly appear as drift.
+- **Only force conflicts when Terraform should win**: If a cluster controller continuously reconciles a field, forcing conflicts starts an endless tug-of-war. Omit controller-owned fields from `manifest` instead.
+- **Plan-time API access**: `kubernetes_manifest` fetches the kind's OpenAPI schema from the API server *during `terraform plan`*, not just at apply time.
 
 ## Do it
 
-Take over the Route with this spec, without deleting it.
+Setup has already created the `web` Route in `{ws}-shop` with `oc create route` and set `haproxy.router.openshift.io/timeout=5s` with `oc annotate`. Your starter `main.tf` declares `kubernetes_manifest.route` with a `30s` timeout.
+
+1. Run `oc get route web -n {ws}-shop -o yaml --show-managed-fields` to see which field managers currently own the Route's fields, then press **Run** to observe the *already exists* error.
+2. Add an `import` block for `kubernetes_manifest.route` so Terraform adopts the live Route without deleting it.
+3. Add `field_manager { force_conflicts = true }` to take ownership of the timeout annotation from `kubectl-annotate`, and configure `computed_fields` so `spec.host` does not cause drift.
+4. Press **Run**, then run `terraform plan` to confirm the plan is clean and `Terraform` owns the timeout annotation.

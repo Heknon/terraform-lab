@@ -73,41 +73,71 @@ hints:
   - "NetworkPolicy ports are the **pod's** port (8080). The Service's port 80 is translated before the policy sees the packet."
 ---
 
-Without a NetworkPolicy, every pod in the cluster can open a connection to
-every other pod. A **NetworkPolicy** selects pods (`pod_selector`). Once any
-policy of a type (`Ingress`) selects a pod, that pod accepts only what some
-policy allows. Policies only ever add allows; there is no "deny" rule. The
-usual baseline is two policies:
+By default, pod networking in Kubernetes and OpenShift is open: any pod in `{ws}-batch` can connect directly to pods in `{ws}-shop`. A **NetworkPolicy** locks a namespace down using two rules:
 
-1. **deny-all**: `pod_selector {}` (every pod), `policy_types = ["Ingress"]`,
-   no rules;
-2. **allow** rules for the traffic you actually want.
+- **Selection triggers isolation**: the moment *any* `Ingress` policy selects a pod, that pod refuses all incoming traffic unless explicitly permitted.
+- **Policies are additive**: there is no "deny" rule; policies only union together what they allow.
 
-On OpenShift the traffic you want includes the **router**: its pods run in
-`openshift-ingress`, so a deny-all policy also cuts off every Route, and
-users get a **503**. OpenShift labels that namespace
-`policy-group.network.openshift.io/ingress` so policies can select it. On
-clusters where the router uses the host network, the label to allow is
-`policy-group.network.openshift.io/host-network`.
+That is why the standard baseline splits cleanly into two `kubernetes_network_policy_v1` resources: a **default-deny** policy that isolates every pod in the namespace, and narrow **allow** policies for the traffic you actually want.
+
+## Keeping the OpenShift router working
+
+On OpenShift, external HTTP/HTTPS requests do not arrive directly at your pods — they come from the **router** pods running in the `openshift-ingress` namespace. The instant you apply a default-deny policy, the router is blocked along with every other namespace, and users hit **503 Service Unavailable**.
+
+OpenShift labels `openshift-ingress` with `policy-group.network.openshift.io/ingress` (empty string value) so NetworkPolicies can allow the router without admitting any other project. (On clusters where the router uses host networking, the label is `policy-group.network.openshift.io/host-network`.)
 
 ```hcl
-ingress {
-  from {
-    namespace_selector {
-      match_labels = { "policy-group.network.openshift.io/ingress" = "" }
+# 1. Isolate every pod in the namespace for Ingress
+resource "kubernetes_network_policy_v1" "deny_all" {
+  metadata {
+    name      = "deny-all"
+    namespace = kubernetes_namespace_v1.payments.metadata[0].name
+  }
+  spec {
+    pod_selector {} # empty pod_selector matches all pods in this namespace
+    policy_types = ["Ingress"]
+  }
+}
+
+# 2. Allow only the OpenShift router to reach the app on its container port
+resource "kubernetes_network_policy_v1" "allow_router" {
+  metadata {
+    name      = "allow-from-router"
+    namespace = kubernetes_namespace_v1.payments.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { app = "payments" }
+    }
+    policy_types = ["Ingress"]
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = { "policy-group.network.openshift.io/ingress" = "" }
+        }
+      }
+      ports {
+        port     = "8080" # container port, not Service port
+        protocol = "TCP"
+      }
     }
   }
 }
 ```
 
-Two traps: `namespace_selector {}` (empty) matches **every** namespace, and
-`ports` refers to the pod's port, not the Service's.
+## Production hazards
+
+- **Empty `namespace_selector {}` admits every namespace**: Just as an empty `pod_selector {}` matches every pod, an empty `namespace_selector {}` (or an `ingress` block with no `from`) matches *every* namespace in the cluster — quietly undoing your default-deny policy.
+- **Match the pod port, not the Service port**: NetworkPolicy inspects traffic *after* the Service translates port `80` to the pod's `target_port` (`8080`). Writing `port = "80"` leaves the router blocked.
 
 > [!NOTE]
-> NetworkPolicy is enforced by the cluster's network plugin. If the lab's
-> plugin doesn't enforce it, the last check says so and grades the policies'
-> content instead.
+> NetworkPolicy is enforced by the cluster's network plugin. If this lab's plugin does not enforce it, the check reports that and grades your policies' specs instead.
 
 ## Do it
 
-Lock down `{ws}-shop`, keep the Route working, and keep `{ws}-batch` out.
+Your starter `main.tf` deploys the `web` app (`app = "web"`, container port `8080`, Service port `80`, and a Route) in `{ws}-shop`, alongside a neighbouring `{ws}-batch` namespace.
+
+1. Run `oc get namespace openshift-ingress --show-labels` to confirm the router namespace's label.
+2. Add a default-deny `kubernetes_network_policy_v1` in `{ws}-shop` (`pod_selector {}`, `policy_types = ["Ingress"]`, no `ingress` block).
+3. Add an allow `kubernetes_network_policy_v1` in `{ws}-shop` that permits TCP traffic on port `8080` to `app = "web"` pods from the `openshift-ingress` label only.
+4. Press **Run**, then verify with `oc get networkpolicy -n {ws}-shop` and the `{ws}-batch` probe command that the Route still serves `Kestrel shop` while `{ws}-batch` is blocked.

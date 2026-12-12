@@ -49,68 +49,93 @@ checks:
     expect: {data.owner: team}
     hint: "`kubernetes_manifest` takes `provider = kubernetes.team` like any resource."
 hints:
-  - "`oc config get-contexts --kubeconfig=kube/config` lists the contexts. `lab` is you; `team` is the deployer."
-  - "Without an `alias`, a second `provider \"kubernetes\"` block is a duplicate. With one, resources choose it by `provider = kubernetes.team`."
-  - "Run the `oc auth can-i` commands: one identity can write to `team-{ws}`, the other can't. The apply error says which policy refused."
+  - "Run `oc config get-contexts --kubeconfig=kube/config` to see both contexts: `lab` is your workspace identity, and `team` is the `deployer` ServiceAccount."
+  - "A second `provider \"kubernetes\"` block without an `alias` is a duplicate configuration error. Give it `alias = \"team\"`, then point resources at it with `provider = kubernetes.team` (unquoted)."
+  - "Run the two `oc auth can-i` commands to compare permissions: your `lab` identity is blocked in `team-{ws}` by an admission policy, while `team` is allowed."
 ---
 
-The kubernetes provider needs to know **where** the API server is and **who**
-you are. It reads that the same way `oc` does, from a kubeconfig:
+Every `provider "kubernetes"` block represents **one API server and one
+identity**. Just like `oc`, the provider can read both from a kubeconfig file
+that holds clusters, user credentials (tokens or client certificates), and
+**contexts** pairing a cluster with a user:
 
 ```hcl
 provider "kubernetes" {
   config_path    = "${path.module}/kube/config"
-  config_context = "lab"
+  config_context = "lab" # selects the cluster + user pair from the kubeconfig
 }
 ```
 
-A kubeconfig holds clusters, users (tokens or certificates) and **contexts**,
-each pairing a cluster with a user. `config_context` picks one. Without these
-arguments, the provider falls back to `KUBE_CONFIG_PATH`. It doesn't read
-`KUBECONFIG` the way `oc` does, which surprises people. In CI you often pass
-`host`, `token` and `cluster_ca_certificate` directly instead.
+If you omit `config_path`, the provider falls back to the `KUBE_CONFIG_PATH`
+environment variable. Note that it does **not** read `KUBECONFIG` the way `oc`
+and `kubectl` do—a common surprise when moving from the CLI to Terraform. In CI
+pipelines you will often skip kubeconfig files altogether and pass `host`,
+`token`, and `cluster_ca_certificate` directly.
 
-One provider block is one identity on one cluster. When a configuration
-needs two identities, two clusters, or two regions, give the second block an
-**alias** and point resources at it:
+## Managing two identities with provider aliases
+
+A single Terraform configuration frequently needs to cross a trust boundary:
+two clusters, two regions, or—as in this lab—two ServiceAccounts with different
+RBAC scopes. To configure a second identity for the same provider type, add a
+second `provider` block with an **`alias`**, then bind individual resources to
+it using the `provider` meta-argument:
 
 ```hcl
 provider "kubernetes" {
-  alias          = "team"
+  alias          = "billing"
   config_path    = "${path.module}/kube/config"
-  config_context = "team"
+  config_context = "billing"
 }
 
-resource "kubernetes_config_map_v1" "release" {
-  provider = kubernetes.team
-  ...
+resource "kubernetes_config_map_v1" "rates" {
+  provider = kubernetes.billing # unquoted reference: <provider>.<alias>
+
+  metadata {
+    name      = "rates"
+    namespace = "billing-${var.ws}"
+  }
+  data = { currency = "USD" }
 }
 ```
 
-Your workspace identity may change namespaces named `{ws}-*` and nothing else.
-The lab created `team-{ws}`, owned by a ServiceAccount called `deployer`, and
-added a `team` context for it to `kube/config`. Writes to `team-{ws}` with your
-identity are refused by an admission policy. Writes with the deployer's are
-allowed.
+Any resource without a `provider` argument uses the default (unaliased)
+provider block. Do **not** switch the default provider to the second context:
+resources that still belong to the first identity would lose access.
 
-Typed resources such as `kubernetes_config_map_v1` and `kubernetes_manifest`
-both go through the same provider configuration. `kubernetes_manifest` asks
-more of it:
+In this workspace, an admission policy restricts your default `lab` identity to
+namespaces named `{ws}-*`. Meanwhile, the lab created a separate namespace
+`team-{ws}` owned by a `deployer` ServiceAccount and wrote a `team` context for
+it into `kube/config`. Only the `team` context can write to `team-{ws}`.
 
-- It contacts the API server during **plan**, so a broken provider
-  configuration fails the plan, not just the apply.
-- To find a kind's schema, it lists the cluster's CustomResourceDefinitions,
-  even for a plain ConfigMap. An identity that can only use its own
-  namespace fails with *"cannot list resource customresourcedefinitions ...
-  at the cluster scope"*. Whoever sets up a deploy identity must also grant
-  it cluster-wide read access to CRDs. Here the lab has done that for
-  `deployer`.
+## Typed resources vs. `kubernetes_manifest`
+
+Both typed resources (like `kubernetes_config_map_v1`) and raw
+`kubernetes_manifest` resources accept `provider = kubernetes.<alias>`.
+However, `kubernetes_manifest` places stricter demands on the identity you give
+it:
+
+> [!WARNING]
+> `kubernetes_manifest` talks to the API server during **`terraform plan`** to
+> fetch the OpenAPI schema for the object's `apiVersion` and `kind`. Even for a
+> core resource like a `ConfigMap`, it lists `customresourcedefinitions` at
+> cluster scope. A broken provider fails the plan immediately, and a
+> namespace-only ServiceAccount without cluster-wide CRD read access fails with
+> *"cannot list resource customresourcedefinitions ... at the cluster scope"*.
+> In this lab, `deployer` already has that ClusterRoleBinding.
 
 ## Do it
 
-Press **Run** and read the error. Then add the `team` provider and use it for
-the two resources in `team-{ws}`.
+The starter file defines four resources: namespace `{ws}-web` and ConfigMap
+`settings` (which belong to your default `lab` identity), plus `release`
+(`kubernetes_config_map_v1`) and `notes` (`kubernetes_manifest`) targeting
+`team-{ws}`.
 
-When everything applies, press Run once more and look at the plan for
-`{ws}-web`: something wants to change the namespace you just created. That's
-the next lesson.
+1. Press **Run** first and read the admission error—and run the `oc config` and
+   `oc auth can-i` commands in the console to verify what each context can do.
+2. Add an aliased `provider "kubernetes"` block for the `team` context in
+   `kube/config` while keeping the default `lab` provider untouched.
+3. Point both `release` and `notes` at the aliased provider, then press **Run**.
+4. Once the apply succeeds, press **Run** one more time and inspect the plan
+   for `{ws}-web`: Terraform already wants to modify the namespace you just
+   created. That sets up the next lesson.
+

@@ -51,49 +51,48 @@ checks:
     title: The plan is clean
     no_changes: true
 hints:
-  - "A `backend` block goes inside the top-level `terraform { }` block. Only one backend per configuration."
-  - "Backend blocks can't use variables: `namespace = \"${var.ws}-state\"` is an error. Leave `namespace` out and pass it with `-backend-config=\"namespace=$WS-state\"`. `$WS` holds your workspace id in the console."
-  - "Changing the backend makes every command ask for `terraform init`. `-migrate-state` copies the state from the old backend to the new one; `-force-copy` answers yes without a prompt."
+  - "Place `backend \"kubernetes\" { secret_suffix = \"shop\" }` inside the top-level `terraform { }` block (only one `backend` block is allowed per root module)."
+  - "Backend blocks cannot reference variables (`namespace = \"${var.ws}-state\"` fails at init). Omit `namespace` from HCL and pass it with `-backend-config=\"namespace=$WS-state\"`."
+  - "Run `terraform init -migrate-state -force-copy -backend-config=\"namespace=$WS-state\"` so Terraform copies the existing local state into the Secret (using `-reconfigure` would leave local state behind and start empty)."
 ---
 
-A local `terraform.tfstate` works for one person on one machine. A team needs
-state that is:
+A local `terraform.tfstate` file only works for one engineer on one machine. As soon as a team or CI pipeline shares a configuration, state must be:
 
-- **shared**: everyone, and CI, plans against the same state;
-- **locked**: two applies at once can corrupt it;
-- **safe**: off laptops, backed up, with access control.
+- **shared**, so every engineer and pipeline plans against the same source of truth;
+- **locked**, so two concurrent applies cannot overwrite each other and corrupt state;
+- **off laptops**, backed up and protected by access control.
 
-A **backend** stores state somewhere else. Teams on OpenShift often use the
-`kubernetes` backend: state goes in a Secret, and a Lease is the lock.
+A **backend** moves state storage out of the local directory. On OpenShift and Kubernetes, teams often use the built-in `kubernetes` backend: Terraform stores the state JSON inside a Kubernetes **Secret** named `tfstate-<workspace>-<secret_suffix>` (so `default` workspace with suffix `payments` becomes `tfstate-default-payments`) and coordinates state locking using a Kubernetes **Lease** (`lock-tfstate-<workspace>-<secret_suffix>`).
 
 ```hcl
 terraform {
   backend "kubernetes" {
-    secret_suffix = "shop"   # Secret tfstate-<workspace>-shop
+    secret_suffix = "payments" # Stored in Secret tfstate-<workspace>-payments
   }
 }
 ```
 
-Backends are set up by `terraform init`, before variables exist, so backend
-blocks can't use variables. Values that change per environment come from
-**partial configuration**:
+Because `terraform init` configures the backend *before* Terraform loads input variables or locals, **you cannot use `var.*` inside a `backend` block**. Environment-specific settings such as `namespace` are supplied at init time through **partial configuration**:
 
-```text
-terraform init -backend-config="namespace=kestrel-state"
+```bash
+# Supply per-environment backend settings via flags (or -backend-config=backend/prod.hcl)
+terraform init -migrate-state -force-copy -backend-config="namespace=kestrel-state"
 ```
 
-`-backend-config` takes `key=value` pairs, or a file of them. Teams keep one
-file per environment (`backend/prod.hcl`) next to the code.
+When switching an existing workspace from local state to a remote backend, the flag you pass to `init` matters:
 
-Changing the backend of a configuration that already has state needs
-`terraform init -migrate-state`. It copies the state across, so nothing is
-lost or recreated. Afterwards `terraform state list` reads from the cluster.
+- `-migrate-state` copies the existing state into the new backend and clears the local file so nothing is orphaned or recreated. Add `-force-copy` in non-interactive shells to auto-approve the copy prompt.
+- `-reconfigure` skips migration and starts with an empty remote state — causing the next plan to try recreating every live object.
 
-Whoever can read the Secret can read every value in state: tokens,
-passwords, private keys. Restrict access to that namespace like a vault. The
-secrets lesson comes back to this.
+> [!WARNING]
+> Terraform state stores resource attributes in plaintext (gzipped and base64-encoded inside the Kubernetes Secret, not encrypted by Terraform). Anyone who can read Secrets in the state namespace can read passwords, tokens, and private keys stored in state. Restrict RBAC on the state namespace like a vault.
 
 ## Do it
 
-`{ws}-state` exists. Move this configuration's state into it, keeping the
-ConfigMap as it is.
+Your workspace already has namespace `{ws}-state` ready for state storage, and namespace `{ws}-shop` plus ConfigMap `shop` currently tracked in local `terraform.tfstate`.
+
+1. Inspect `main.tf` and run `terraform state list` to see the resources currently held in local state.
+2. Add a `backend "kubernetes"` block with `secret_suffix = "shop"` inside `terraform { }` in `main.tf` (leaving `namespace` out).
+3. Migrate state from the console with `terraform init -migrate-state -force-copy -backend-config="namespace=$WS-state"`.
+4. Verify with `oc get secrets -n $WS-state`, `terraform state list`, and `terraform plan` that `tfstate-default-shop` holds the state, no resources remain in local `terraform.tfstate`, and the plan is clean without recreating `shop`.
+

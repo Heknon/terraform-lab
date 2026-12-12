@@ -42,35 +42,92 @@ checks:
     title: The defaults apply and nothing is left to do
     no_changes: true
 hints:
-  - "`validation { condition = contains([\"dev\", \"staging\", \"prod\"], var.env)  error_message = \"...\" }` goes inside the `variable` block."
-  - "A condition about two variables fits best on the resource that uses them: `lifecycle { precondition { condition = var.env != \"prod\" || var.replicas >= 2 ... } }`."
-  - "`check` blocks report a warning and never stop the run: use them for things worth knowing, not things worth blocking."
+  - "Put `validation { condition = contains([\"dev\", \"staging\", \"prod\"], var.env)  error_message = \"...\" }` inside `variable \"env\"`, and `condition = var.replicas >= 1 && var.replicas <= 10` inside `variable \"replicas\"`."
+  - "Express 'if prod, then at least 2 replicas' as `var.env != \"prod\" || var.replicas >= 2` inside `lifecycle { precondition { ... } }` on `local_file.deploy`."
+  - "A `check` block at top level warns without failing the run—useful for advisories like preferring an odd replica count in prod."
 ---
 
-The cheapest place to catch a mistake is the plan, before anything changes.
-Terraform has four tools for it, from strict to gentle:
+The cheapest time to catch a bad configuration is during `plan`, before Terraform
+touches any infrastructure. Terraform gives you four assertion mechanisms, ordered
+from strictest to gentlest:
 
-| Where | Block | When it runs | On failure |
+| Location | Block | When it runs | On failure |
 |---|---|---|---|
-| a `variable` | `validation` | before planning | error, nothing planned |
-| a resource or data source | `lifecycle { precondition }` | when planning that object | error |
-| a resource or data source | `lifecycle { postcondition }` | after the object is planned or applied; can read `self` | error |
-| top level | `check { assert }` | at the end of plan and apply | **warning** only |
+| `variable` | `validation` | Before planning | Error (plan aborts) |
+| `resource` / `data` | `lifecycle { precondition }` | Before planning/applying that object | Error (blocks change) |
+| `resource` / `data` | `lifecycle { postcondition }` | After planning/applying; can read `self` | Error (blocks dependents) |
+| Top level | `check { assert }` | End of every plan and apply | **Warning** only |
 
-Each condition has an `error_message`, and that message is what your teammate
-sees at 2 a.m. Say what's wrong and what to do: *"prod needs at least 2
-replicas, got 1"* beats *"invalid input"*.
+Every rule takes a boolean `condition` (must evaluate to `true` to pass) and an
+`error_message`. Write messages for a colleague debugging at 2 a.m.: state what
+failed and what value was received.
 
-A `validation` block should check only its own variable. Terraform 1.9 and
-later let it read other variables too. Still, a rule like "prod needs two
-replicas" belongs on the resource that cares, as a precondition. Then the
-error points at the right place.
+## Writing validations, conditions, and checks
 
-Postconditions check what you got: the API's answer, a data source's result.
-`check` blocks are for health ("is the endpoint answering?"), where a failure
-should be reported but shouldn't block a deploy.
+Use `validation` inside a `variable` block for rules about that input's domain,
+`precondition` / `postcondition` inside a resource's `lifecycle` block for rules
+about how inputs combine or what the provider returned, and `check` for non-blocking
+health or policy advisories:
+
+```hcl
+variable "tier" {
+  type = string
+  validation {
+    condition     = contains(["standard", "gold"], var.tier)
+    error_message = "tier must be standard or gold, got ${var.tier}."
+  }
+}
+
+resource "local_file" "service" {
+  filename = "${path.module}/out/shop.conf"
+  content  = "tier=${var.tier}\nmin_nodes=${var.min_nodes}\n"
+
+  lifecycle {
+    precondition {
+      condition     = var.tier != "gold" || var.min_nodes >= 2
+      error_message = "gold tier requires at least 2 nodes, got ${var.min_nodes}."
+    }
+    postcondition {
+      condition     = length(self.content) > 0
+      error_message = "Generated config file must not be empty."
+    }
+  }
+}
+
+check "quorum_advice" {
+  assert {
+    condition     = var.tier != "gold" || var.min_nodes % 2 == 1
+    error_message = "Even node counts in gold tier can split a quorum."
+  }
+}
+```
+
+Terraform 1.9+ allows `validation` blocks to reference other variables too, but
+placing cross-variable rules in a resource `precondition` keeps the error pointing
+directly at the resource that enforces the requirement.
+
+> [!TIP]
+> Watch your boolean logic in preconditions: "production needs at least 2 replicas"
+> means **either** `env` is not `prod`, **or** `replicas >= 2`
+> (`var.env != "prod" || var.replicas >= 2`). Writing `var.replicas >= 2` alone
+> would reject `dev` and `staging` with 1 replica.
 
 ## Do it
 
-Add the validations, a precondition for prod, and, if you like, a `check`.
-The checks run plans with bad and good inputs.
+The starter in `main.tf` accepts any `env` string, any `replicas` number, and
+allows `prod` with 1 replica.
+
+1. Add a `validation` block to `variable "env"` allowing only `"dev"`, `"staging"`,
+   and `"prod"`.
+2. Add a `validation` block to `variable "replicas"` requiring both bounds:
+   between `1` and `10` inclusive.
+3. Add a `lifecycle { precondition { ... } }` block on `local_file.deploy`
+   rejecting `env = "prod"` when `replicas < 2` (and optionally a `postcondition`
+   or top-level `check`).
+4. Press **Run** to apply the defaults, then test the guardrails in the console:
+
+```bash
+terraform plan -var env=qa
+terraform plan -var env=prod -var replicas=1
+terraform plan -var env=prod -var replicas=4
+```

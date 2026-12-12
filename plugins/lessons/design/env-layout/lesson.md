@@ -59,34 +59,63 @@ hints:
   - "Each `envs/*` directory is a root configuration: its own `terraform init`, its own state, its own provider settings."
 ---
 
-Two environments of the same app need the same resources with different
-numbers. The usual layout:
+Staging and production should run the exact same Kubernetes resource topology, differing only in a handful of parameters such as namespace name, replica count, and image tag. Copying `.tf` files between directories quickly causes drift where production stops matching what staging tested.
 
+The standard Terraform layout separates **what is shared** from **what varies per environment**:
+
+```text
+modules/app/main.tf     # reusable child module: all resources + input variables
+envs/staging/main.tf    # root config: provider + module "app" { ... staging values }
+envs/prod/main.tf       # root config: provider + module "app" { ... prod values }
 ```
-modules/app/        the resources, with inputs: env, replicas, image_tag
-envs/staging/       a root configuration: providers + module "app" { ... staging values }
-envs/prod/          the same, with prod's values
+
+Each directory under `envs/` is an independent **root configuration** with its own `terraform init` and its own state file. A broken staging apply cannot touch production's state, and production can point at a different cluster, use stricter credentials, and require manual approval in CI — while the shared module guarantees both environments deploy the same shape of infrastructure.
+
+## Parameterizing the module and keeping roots thin
+
+A child module declares inputs with `variable` blocks and avoids hardcoding environment-specific values. Each root configuration then passes only the values for its environment:
+
+```hcl
+# modules/payments/main.tf
+variable "env"       { type = string }
+variable "replicas"  { type = number }
+variable "image_tag" { type = string }
+
+resource "kubernetes_namespace_v1" "payments" {
+  metadata {
+    name = "${var.ws}-${var.env}-payments"
+  }
+}
+# Deployment uses replicas = var.replicas and image = "localhost/kestrel/payments:${var.image_tag}"
 ```
 
-Each `envs/*` directory is a separate **root configuration** with its own
-state. A mistake in staging's plan can't touch prod's state, and prod can
-point at another cluster, use other credentials, and need other approvals in
-CI. The module keeps them identical where they should be.
+```hcl
+# envs/prod/main.tf
+module "payments" {
+  source    = "../../modules/payments"
+  ws        = var.ws
+  env       = "prod"
+  replicas  = 3
+  image_tag = "1.1"
+}
+```
 
-Terraform also has **CLI workspaces** (`terraform workspace new prod`): one
-configuration, several states, chosen with `terraform workspace select`.
-They suit identical copies, such as one per developer or per pull request.
-For environments they're a trap: same code, same backend, same provider
-settings, and the only difference is a hidden setting you have to remember
-to switch. With the kubernetes backend, each workspace is a separate Secret
-(`tfstate-<workspace>-<suffix>`).
+## Directory-per-environment versus CLI workspaces
 
-Keep environments **thin**: a module call and its values. The moment
-`envs/prod` has resources of its own, prod is no longer what staging
-tested.
+Terraform also offers **CLI workspaces** (`terraform workspace new prod`, `terraform workspace select staging`): one directory sharing the same code, backend, and provider configuration across multiple states. With the `kubernetes` backend, each workspace is stored as a separate Secret (`tfstate-<workspace>-<suffix>`).
+
+CLI workspaces fit short-lived, identical environments — such as one preview stack per pull request. For staging and production, they are a common hazard: the active environment is a hidden CLI setting rather than a directory path in Git, and it is easy to apply staging variables against the `prod` workspace by mistake. Separate `envs/*` root directories make the target environment explicit in code and CI pipelines.
+
+## Production hazards
+
+- **Keep `envs/*` thin**: Resist adding one-off resources directly inside `envs/prod/main.tf`. Once prod owns resources outside the shared module, staging is no longer testing production's real configuration.
+- **Check every hardcoded name**: Leaving `"${var.ws}-staging-shop"` hardcoded inside a shared module causes both root states to fight over the same namespace.
 
 ## Do it
 
-This file is `modules/app/main.tf`. Give it inputs, then call it from
-`envs/prod/main.tf` (and pass the values from `envs/staging/main.tf`). The
-Run button applies staging, then prod.
+You start in `modules/app/main.tf`, which was copied from staging with hardcoded `staging`, `1` replica, and tag `2.0`. The file tree also contains `envs/staging/main.tf` (which calls `module "app"`) and `envs/prod/main.tf` (provider block only).
+
+1. In `modules/app/main.tf`, add `env`, `replicas`, and `image_tag` input variables and replace the hardcoded namespace, replica count, and image tag with them.
+2. In `envs/staging/main.tf`, pass `env = "staging"`, `replicas = 1`, and `image_tag = "2.0"` into `module "app"`.
+3. In `envs/prod/main.tf`, add a `module "app"` block referencing `../../modules/app` with `ws = var.ws`, `env = "prod"`, `replicas = 3`, and `image_tag = "1.1"`.
+4. Press **Run** to apply staging and prod in sequence, then inspect `terraform -chdir=envs/staging state list` and `oc get deployments -A -l app=web`.

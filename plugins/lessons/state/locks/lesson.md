@@ -48,49 +48,49 @@ checks:
     title: The plan is clean
     no_changes: true
 hints:
-  - "Run `terraform plan` and read the whole error: Lock Info has an ID, who took it, when, and for which operation."
-  - "The kubernetes backend locks with a Lease named `lock-tfstate-default-shop`. Its `app.terraform.io/lock-info` annotation holds the same details."
-  - "The lock is from a CI job that was killed: it can't still be running. Only then is `terraform force-unlock` safe."
+  - "Inspect the lock first: run `terraform plan` (which prints the full `Lock Info` block) or `oc get lease -n $WS-state -o yaml` (which shows `spec.holderIdentity` and the `app.terraform.io/lock-info` annotation)."
+  - "Because CI job 4711 was SIGKILLed, no apply is still running. Release the Lease with `terraform force-unlock -force <ID>` using the exact UUID from `Lock Info` / `holderIdentity`."
+  - "Releasing the lock only clears the Lease: run `terraform plan` to confirm state is healthy, then `terraform apply -auto-approve` to ship the `release` ConfigMap."
 ---
 
-With a remote backend, every command that writes state takes a **lock**
-first. Two applies at once would each read the state, change different things,
-and write back. The second write would erase the first one's record.
+Whenever a remote backend runs a command that reads and writes state — including `plan` and `apply` — Terraform acquires a **state lock** first. Without locking, two concurrent applies could read the same state, change different objects, and write back one after the other, with the second write silently erasing the first run's records.
 
-Terraform releases the lock when the command ends, including on Ctrl-C. It
-can't release it when the process dies outright: `kill -9`, an OOM kill, a CI
-runner that vanishes. The lock then stays, and everyone else gets:
+With the `kubernetes` backend, the lock is a Kubernetes `Lease` object named `lock-tfstate-<workspace>-<secret_suffix>` in the state namespace. Its `spec.holderIdentity` holds the lock UUID, and its `app.terraform.io/lock-info` annotation records who took the lock, what operation they ran, and when.
+
+Terraform releases the lock automatically on normal exit and on `Ctrl-C`. However, if a process dies abruptly — `kill -9`, an OOM kill, or a CI runner that vanishes mid-run — Terraform never gets a chance to release it. Every subsequent run fails with:
 
 ```text
 Error: Error acquiring the state lock
 Lock Info:
-  ID:        b6e47a33-...
+  ID:        b6e47a33-1f02-4c8d-9a4e-7c812e9d01a4
   Operation: OperationTypeApply
   Who:       runner@ci-4711
   Created:   2026-12-12 08:44:04 UTC
 ```
 
-This command removes it:
+You can inspect the Lease directly in the cluster and release an orphaned lock using its exact ID:
 
+```bash
+# Inspect lock metadata in the state namespace
+oc get lease -n kestrel-state -o yaml
+
+# Release a confirmed-dead lock (-force skips the interactive yes/no prompt)
+terraform force-unlock -force b6e47a33-1f02-4c8d-9a4e-7c812e9d01a4
 ```
-terraform force-unlock <ID>
-```
 
-**Never as a reflex.** If that apply is still running somewhere, you now have
-two writers. Check first:
+> [!CAUTION]
+> Never force a lock release as a reflex. If the lock holder is still actively applying, forcing the lock lets two writers mutate state at the same time and corrupts it. Always verify three things first:
+> 1. **Who and when:** read `Who`, `Operation`, and `Created` from the error or Lease YAML.
+> 2. **Is it still running?** Check the CI job or ask the teammate — a lock a few minutes old on a slow apply is usually a live run.
+> 3. **Plan after releasing:** a process killed mid-apply may have created or changed objects before writing state. Always review a fresh `terraform plan` before applying.
 
-1. **Who and when.** Does the `Who` and `Created` match a run you can find?
-2. **Is it still running?** The CI job's status, the person's terminal. A
-   lock minutes old on a long apply is probably just someone working.
-3. Only for a run that is certainly dead: release it, with that exact ID.
-
-A run killed mid-apply may have changed some objects without recording them.
-Plan after releasing the lock and read it before you apply.
-
-`-lock=false` skips locking for one command. It's fine for a read-only plan
-nobody will apply, and dangerous for anything that writes.
+Passing `-lock=false` skips locking for a single command. It is useful for a read-only `terraform plan -lock=false` during diagnosis, and dangerous for `apply`.
 
 ## Do it
 
-CI job 4711 was killed in the middle of an apply. You need to ship the
-`release` ConfigMap.
+CI job 4711 was killed mid-apply, leaving a stuck lock Lease (`lock-tfstate-default-shop`) in `{ws}-state`. Meanwhile, `main.tf` adds a new `release` ConfigMap (`version = "2.3.0"`) that needs to ship to `{ws}-shop`.
+
+1. Inspect who holds the lock and when it was created by running `terraform plan` or `oc get lease -n $WS-state -o yaml`.
+2. Since CI job 4711 is confirmed dead, release the Lease using the command above with the exact lock ID from `Lock Info` (or `spec.holderIdentity`).
+3. Run `terraform plan` to confirm the state is intact and only `release` is pending, then run `terraform apply` to ship `release` and reach a clean plan.
+

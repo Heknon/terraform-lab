@@ -38,55 +38,86 @@ checks:
     title: Nothing left to do
     no_changes: true
 hints:
-  - "A `for` expression in braces builds a map: `{ for item in list : key => value }`. In brackets it builds a list."
-  - "`terraform console` evaluates expressions against your configuration: try `[for t in var.teams : t.name]`."
-  - "Outputs show in `terraform output` after an apply. Run applies, so press Run again after editing."
+  - "Declare `tier = optional(string, \"standard\")` inside `object({ ... })`. Leaving off the second argument makes missing values `null` instead of `\"standard\"`."
+  - "A `for` expression in braces builds a map: `{ for item in list : key => { ... } }`. Use `length(t.members)` for the member count."
+  - "Try expressions interactively in the console with `terraform console` (for example, `[for t in var.teams : t.name]`), then press **Run** after editing."
 ---
 
-A configuration takes **input variables**, computes **local values**, and
-reports **outputs**.
+A Terraform configuration works like a function: it accepts typed **input variables**
+(`var.<name>`), reshapes them into **local values** (`local.<name>`), and exposes
+results through **outputs**.
+
+## Typed inputs and precedence
+
+An input variable's `type` acts as a contract checked before any plan runs. For
+structured inputs, `object({ ... })` defines exact attribute types, and
+`optional(type, default)` fills in attributes that a caller omits:
 
 ```hcl
-variable "teams" {
+variable "services" {
   type = list(object({
-    name    = string
-    members = list(string)
-    tier    = optional(string, "standard")
+    name  = string
+    ports = list(number)
+    tier  = optional(string, "standard") # defaults to "standard" when omitted
   }))
 }
 ```
 
-The **type** is a contract: Terraform rejects a value that doesn't fit before it
-plans anything, and `optional(type, default)` fills in missing attributes.
-A variable without a `default` must be given a value.
+A variable with no `default` is required. Terraform loads variable values from
+multiple sources; when the same variable is set in more than one place, **later
+sources win**:
 
-Values come from several places. Later ones win:
+| Priority | Source | Example |
+|---|---|---|
+| 1 (lowest) | `default` in the `variable` block | `default = "dev"` |
+| 2 | `TF_VAR_<name>` environment variable | `TF_VAR_env=staging` |
+| 3 | `terraform.tfvars`, then `*.auto.tfvars` | `env = "dev"` |
+| 4 (highest) | `-var-file=...` and `-var` CLI flags, in order | `-var env=prod` |
 
-1. `default` in the declaration
-2. `TF_VAR_<name>` environment variables
-3. `terraform.tfvars`, then `*.auto.tfvars` files
-4. `-var-file=...` and `-var name=value` on the command line, in order
+This precedence lets a shared `terraform.tfvars` supply defaults while CI or a
+release command overrides `env` on the command line with `-var env=prod`.
 
-So `-var env=prod` beats `env = "dev"` in `terraform.tfvars`.
+## Locals, `for` expressions, and outputs
 
-**Expressions** reshape data. A `for` expression turns a list into a map:
+Use a `locals` block (plural) to compute derived values once and reference them as
+`local.<name>` (singular). A `for` expression in `{ ... }` builds a map, while
+`[ ... ]` builds a list:
 
 ```hcl
-{ for t in var.teams : t.name => length(t.members) }
+locals {
+  by_service = {
+    for s in var.services : s.name => {
+      port_count = length(s.ports)
+      tier       = s.tier
+    }
+  }
+}
+
+output "env_label" {
+  value = "${var.env}-kestrel"
+}
 ```
 
-Keying by name rather than by position matters later: it is how `for_each`
-keeps resources stable when a list changes.
+Keying a map by a stable name (`s.name`) instead of list index becomes essential
+later when `for_each` manages real resources. For resources that accept repeating
+nested blocks (such as a Kubernetes container's `port` or `env` blocks), HCL
+provides the same pattern via `dynamic "port" { for_each = ... }`, which you will
+use on OpenShift.
 
-A **dynamic block** is the same idea for nested blocks: `dynamic "port" { for_each = ... }`
-generates one `port { }` block per item. Resources with nested blocks, like a
-Kubernetes container's `port` or `env`, use it. The local providers here have no
-nested blocks, so you'll meet it on OpenShift.
-
-**Outputs** are the configuration's return values. `terraform output -json`
-prints them for scripts, and a module's outputs are how its caller reads it.
+> [!WARNING]
+> Always derive `locals` and `output` values from `var.*` instead of copying values
+> from `terraform.tfvars`. Grading probes re-apply your configuration with custom
+> `-var` overrides to verify it responds to input changes.
 
 ## Do it
 
-`terraform.tfvars` already holds three teams. Declare `teams`, compute
-`by_name`, add the two outputs, then press **Run**.
+`terraform.tfvars` already sets `env = "dev"` and defines three teams (`shop`,
+`payments`, and `search`), only one of which sets `tier`.
+
+1. In `main.tf`, declare `variable "teams"` as a `list(object({ ... }))` with
+   `name` (`string`), `members` (`list(string)`), and `tier` (`optional(string, "standard")`).
+2. Fill in `local.by_name` using a `for` expression mapping each team's `name` to
+   `{ size = length(t.members), tier = t.tier }`.
+3. Add two outputs: `by_name` (returning `local.by_name`) and `prefix` (returning
+   `"${var.env}-kestrel"`).
+4. Press **Run**, then inspect `terraform output -json by_name` in the console.

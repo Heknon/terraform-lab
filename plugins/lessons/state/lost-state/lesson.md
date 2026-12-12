@@ -55,47 +55,49 @@ checks:
     title: The plan is clean
     no_changes: true
 hints:
-  - "Run plans only: it wants to create everything. That would fail, because the objects exist."
-  - "An `import` block says: this address is that existing object. The `id` format is per resource type; for namespaced Kubernetes objects it's `namespace/name`. Expressions like `\"${var.ws}-search\"` are allowed."
-  - "With an `import` block for an address that has no `resource` block, `terraform plan -generate-config-out=generated.tf` writes one from the live object."
+  - "Press Run first to see `terraform plan`: without a state file, Terraform plans to create every declared resource, which would fail because those objects already exist in the cluster."
+  - "Add an `import` block for each object. For a namespace, `id` is the namespace name (`\"${var.ws}-search\"`); for namespaced Kubernetes objects, `id` is `\"<namespace>/<name>\"`."
+  - "For `synonyms` (which has no `resource` block yet), add its `import` block and run `terraform plan -generate-config-out=generated.tf` to generate a starting resource block from the live ConfigMap, then trim noisy defaults before applying."
 ---
 
-State can be lost: a laptop wiped, a backend misconfigured, a bad
-`state rm`. The objects still exist, but Terraform no longer knows they're its
-own. A plan wants to **create** everything. For most resource types that
-apply fails on "already exists". For some, it creates duplicates.
+When a state file is lost — a wiped laptop, a deleted local file, or an accidental `state rm` — the cluster still holds your live objects and your `.tf` files still describe them, but the link between them is gone. On the next `terraform plan`, Terraform assumes nothing exists and plans to **create** everything from scratch. For uniquely named Kubernetes resources, applying fails with *"already exists"*; for other cloud resources, it can spin up duplicates.
 
-Since Terraform 1.5, an **`import` block** in code adopts an existing object:
+Since Terraform 1.5, declarative **`import` blocks** let you adopt existing objects into state through the normal plan-and-apply workflow:
 
 ```hcl
+# Cluster-scoped object (namespace): id is just the name
 import {
-  to = kubernetes_config_map_v1.settings
-  id = "${var.ws}-search/settings"
+  to = kubernetes_namespace_v1.payments
+  id = "${var.ws}-payments"
+}
+
+# Namespaced object (ConfigMap, ServiceAccount, etc.): id is "namespace/name"
+import {
+  to = kubernetes_config_map_v1.limits
+  id = "${var.ws}-payments/limits"
 }
 ```
 
-The plan shows `will be imported`, plus any differences between your
-configuration and the live object. Apply writes the object into state. After
-that, the `import` block does nothing and can be deleted, or kept as a record.
-The `id` format belongs to each resource type and is documented under
-"Import". For namespaced Kubernetes objects it is `namespace/name`.
+Each resource type defines its own `id` format in the provider's documentation under *Import*. Expressions such as `"${var.ws}-payments/limits"` are allowed in `id`. When you run `terraform plan`, Terraform shows `will be imported` alongside any attribute differences between your HCL and the live object — letting you catch mismatches before applying. Once applied, the object is recorded in state and the `import` block becomes a no-op that you can remove later.
 
-For an object nobody wrote down, add only the `import` block and run:
+What if an object exists in the cluster that nobody ever wrote into `.tf` files? Write only its `import` block (pointing `to` the address you want) and ask Terraform to generate the HCL from the live object:
 
-```text
+```bash
+# Writes a starting resource block for any import target missing from configuration
 terraform plan -generate-config-out=generated.tf
 ```
 
-Terraform writes a `resource` block from the live object. It includes every
-attribute, defaults too. Tidy it before you commit it.
+> [!IMPORTANT]
+> Generated configuration includes every attribute from the provider schema, including empty blocks and server defaults. Always inspect and trim `generated.tf` (or move the clean `resource` block into `main.tf` and delete `generated.tf`) so your plan shows pure imports with no unwanted updates. Never guess a live ConfigMap's data from memory — read it or generate it, or `apply` will overwrite it.
 
-The older `terraform import ADDR ID` command does the same, one object at a
-time, straight into state, without a plan to review. Prefer blocks.
-
-Afterwards, put state somewhere it can't be lost. That's two lessons from now.
+The older `terraform import ADDR ID` CLI command still exists, but it mutates state immediately with no plan preview and one object at a time. Prefer `import` blocks. (And to avoid losing state in the first place, move it to a remote backend — coming up shortly.)
 
 ## Do it
 
-The state file is gone. Adopt the namespace, `settings`, the `indexer`
-ServiceAccount and the hand-made `synonyms` ConfigMap. Recreate nothing. Apply
-from the console once the plan shows only imports.
+The local state file for `{ws}-search` is gone, but four objects are running in the cluster: namespace `{ws}-search`, ConfigMap `settings`, ServiceAccount `indexer`, and an undocumented ConfigMap `synonyms`.
+
+1. Press **Run** (which runs `terraform plan`) to observe Terraform trying to create the three declared resources.
+2. Add `import` blocks in `main.tf` for all four objects.
+3. Bring `synonyms` under management using `terraform plan -generate-config-out=generated.tf` (or by inspecting it with `oc get configmap synonyms -n $WS-search -o yaml` and writing its `resource` block), then clean up any extraneous attributes.
+4. Verify that `terraform plan` shows four imports and zero creates, updates, or destroys, then run `terraform apply` from the console.
+

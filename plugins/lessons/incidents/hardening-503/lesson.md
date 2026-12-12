@@ -14,9 +14,9 @@ incident:
   timeline:
     - {at: {min: 60, max: 150}, fault: true, set: {"ci-apply:module-bump": {}}}
 hints:
-  - "Pods Ready and endpoints populated, but the router gets nothing: what sits between the router and the pods?"
-  - "`oc get networkpolicy -n kestrel-shop`, then find which change created them."
-  - "Which namespace do the router's pods run in, and what does each policy allow?"
+  - "Pods are Ready and endpoints are populated, yet the router gets no response: list the traffic-filtering objects in `kestrel-shop` with `oc get networkpolicy -n kestrel-shop`."
+  - "Inspect the ingress rules of each policy (`oc get networkpolicy -n kestrel-shop -o yaml`) and check which namespace the OpenShift router pods run in (`oc get pods -n openshift-ingress`)."
+  - "Trace where those policies came from using `git log --oneline`, `git show`, and the matching CI run in `ci/runs/`."
 quiz:
   questions:
     - id: start
@@ -30,7 +30,7 @@ quiz:
         - {id: route, label: "The Route points at the wrong port"}
         - {id: tls, label: "The router's certificate expired"}
       answer: deny
-      explanation: "Policies only add allows. `allow-same-namespace` admits kestrel-shop's own pods; the router runs in `openshift-ingress`, so its connections are dropped and it answers 503."
+      explanation: "Kubernetes `NetworkPolicy` is default-deny once any policy selects a pod, and additional policies only union extra allows. `allow-same-namespace` admits traffic from pods inside `kestrel-shop`, but OpenShift's router runs in `openshift-ingress`; its connections are dropped at the network layer, so the router returns `503` even though the pods and endpoints are healthy."
     - id: change
       prompt: Which change brought the policies in?
       options:
@@ -38,13 +38,13 @@ quiz:
         - {id: manual, label: "Someone created them with oc"}
         - {id: openshift, label: "An OpenShift update"}
       answer: module
-      explanation: "One module change, applied everywhere. A module's changelog is part of the review of every bump."
+      explanation: "Shared Terraform modules amplify blast radius: bumping `modules/project` to `v1.3.0` rolled the new policies into every project consuming that module in a single CI run. Reviewing module changelogs and promoting version bumps through staging before prod prevents cluster-wide regressions."
     - id: evidence
       kind: evidence
       prompt: Show the policies in the shop's project.
       expect_regex: 'default-deny'
       hint: List the NetworkPolicies in kestrel-shop.
-      explanation: "The policy list, next to the router's namespace, is the whole explanation."
+      explanation: "Listing the policies in `kestrel-shop` next to the router's namespace (`openshift-ingress`) proves why healthy pods became unreachable: `default-deny` isolates the namespace, and no ingress rule admits the router."
     - id: fix
       prompt: What's the fix?
       options:
@@ -52,14 +52,12 @@ quiz:
         - {id: remove, label: "Delete the default-deny policy with oc"}
         - {id: revert, label: "Pin every project to v1.2.0 forever"}
       answer: allow
-      explanation: "Keep the hardening, add the one allow it forgot. Deleting with oc is drift the next apply undoes."
+      explanation: "Keep the default-deny baseline and add the missing allow rule in `modules/project` `v1.3.1` matching OpenShift's standard `policy-group.network.openshift.io/ingress` namespace label. Deleting the policy with `oc` only creates drift that the next CI apply immediately restores, and pinning `v1.2.0` indefinitely blocks future security fixes."
 ---
 
-**From #shop-ops, 16:02:** *"shop returns 503 since the security hardening
-work landed. Pods are Running and Ready, the Service has endpoints. Is the
-router broken?"*
+**From `#shop-ops`, 16:02:** *"Shop has been returning `503 Service Unavailable` since the security hardening change landed. Pods are `Running` and `Ready`, and the Service has endpoints. Is the router broken?"*
 
-The chart shows the shop's availability through the router.
+External traffic enters `kestrel-shop` through an OpenShift Route served by the cluster router. The chart tracks `shop availability (10 s)` through that router.
 
 > [!NOTE]
 > NetworkPolicy is enforced by the cluster's network plugin. If the lab's
@@ -67,6 +65,8 @@ The chart shows the shop's availability through the router.
 > incident is real, and the questions can still be answered from the repo
 > and the cluster.
 
-The investigation console works in a checkout of `kestrel-platform`, as a read-only identity: `git log`, `cat ci/runs/0003.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, `jq`. Nothing you type there can change the platform.
+Your investigation console opens inside a checkout of `kestrel-platform` with a read-only identity: `git log`, `git show`, `cat ci/runs/<id>.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, and `jq`. Nothing you run can change the platform.
 
-Press **Start incident**.
+**How to investigate:** Verify the pods, Service endpoints, and Route in `kestrel-shop`, then inspect what controls traffic between the cluster router and the pods. Correlate the timing of the 503s with `git log` and `ci/runs/` to see exactly what the hardening rollout added to the namespace.
+
+Press **Start incident**. Wait for the fault to land, then trace why healthy pods stopped answering through the router.

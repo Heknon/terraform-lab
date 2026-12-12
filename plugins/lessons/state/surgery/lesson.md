@@ -55,39 +55,49 @@ checks:
     title: The plan is clean
     no_changes: true
 hints:
-  - "`terraform plan` first. It wants to destroy `cfg` and `legacy_flags` and create `settings`. Each of those would delete a live ConfigMap."
-  - "`terraform state list` prints every address in state; `terraform state show <address>` prints one object's recorded attributes."
-  - "`state mv` and `state rm` change only the state file, never the cluster. Terraform keeps a backup next to it (`terraform.tfstate.backup`)."
+  - "Start by inspecting before changing anything: run `terraform plan` to see what Terraform wants to destroy/create, and `terraform state list` to see the exact addresses currently recorded in state."
+  - "`terraform state show <address>` prints the recorded attributes for one resource so you can verify which live ConfigMap an address points to."
+  - "`terraform state mv <from> <to>` renames an address in state and `terraform state rm <address>` stops tracking an address. Neither touches the cluster, and Terraform writes a backup to `terraform.tfstate.backup`."
 ---
 
-The **state** is Terraform's memory: for every resource address in your
-configuration, the ID and attributes of the real object it manages. It is how
-`kubernetes_config_map_v1.cfg` knows it means `{ws}-shop/app-config`. Plans
-are a diff between the configuration and what the state says exists, after
-refreshing it from the API.
+Terraform works by comparing three things: your **configuration** (`.tf` files), the **state** (`terraform.tfstate`), and the **real world** (live objects in OpenShift). The state is Terraform's ledger mapping each HCL resource address — such as `kubernetes_config_map_v1.cfg` — to the real object's ID and last-known attributes.
 
-Because it is matched **by address**, renaming a resource in code looks like
-"delete the old one, create a new one". Removing a block looks like "delete
-it".
+Terraform matches resources **by HCL address, not by Kubernetes name**. If you rename a resource block in code, Terraform does not recognize that it points to the same ConfigMap in `{ws}-shop`. Instead, it sees two unrelated actions: destroy the old address and create the new one. Likewise, deleting a resource block from code tells Terraform to destroy the live object on the next apply.
+
+When you need to inspect or repair that ledger directly, use the `terraform state` subcommands. None of them modify objects in the cluster — they only read or rewrite the state file (saving a copy to `terraform.tfstate.backup` first):
 
 | Command | What it does | Touches the cluster? |
 |---|---|---|
-| `terraform state list` | every address in state | no |
-| `terraform state show ADDR` | one object's recorded attributes | no |
-| `terraform state mv FROM TO` | rename an address (or move it into a module) | no |
-| `terraform state rm ADDR` | forget an object: Terraform stops managing it | no |
+| `terraform state list` | Lists every resource address tracked in state | No |
+| `terraform state show ADDR` | Prints one tracked object's recorded attributes | No |
+| `terraform state mv FROM TO` | Renames a resource address (or moves it into/out of a module) | No |
+| `terraform state rm ADDR` | Removes an address from state without deleting the live object | No |
 
-Since Terraform 1.1 and 1.7, `moved` and `removed` blocks do the same jobs in
-code, reviewed and applied like any change. Prefer them in shared
-configurations (you'll use both soon). The commands are still the tool for
-one-off repairs, for state you can't change through a pull request, and for
-seeing what's there.
+A typical inspection and repair sequence looks like this:
 
-`state rm` is how you hand an object to another configuration. Two states
-managing one object means two owners fighting: each apply undoes the other.
+```bash
+# 1. Inspect what is currently tracked and verify which live object it points to
+terraform state list
+terraform state show kubernetes_config_map_v1.billing_old
+
+# 2. Rename an address in state to match a refactored resource block
+terraform state mv kubernetes_config_map_v1.billing_old kubernetes_config_map_v1.billing_config
+
+# 3. Stop managing an object that another team's configuration now owns
+terraform state rm kubernetes_config_map_v1.shared_cache
+```
+
+> [!WARNING]
+> Always inspect with `terraform plan` or `terraform state list` before running `state mv` or `state rm`, and never run `terraform apply` before finishing state surgery — applying first will delete live objects. Also never leave two Terraform states managing the same cluster object: each apply will silently overwrite the other's changes.
+
+For shared repositories, prefer declarative `moved` and `removed` blocks (covered later in this track) because they are reviewed in pull requests and applied consistently. The `state` CLI commands remain essential for inspecting state and performing one-off repairs.
 
 ## Do it
 
-A teammate renamed `cfg` to `settings` and dropped `legacy_flags`, which the
-checkout team now manages. Get to a clean plan without deleting or recreating
-either ConfigMap. Look first.
+Your workspace already has namespace `{ws}-shop` and two live ConfigMaps (`app-config` and `legacy-flags`) recorded in state under their old names. A teammate refactored `main.tf` — renaming `cfg` to `settings` and dropping `legacy_flags` because the checkout team now manages it — but has not applied yet.
+
+1. Run `terraform plan` and `terraform state list` (and optionally `terraform state show`) to inspect what state currently holds and what an apply would destroy.
+2. Rename `cfg` to `settings` in state with `terraform state mv`.
+3. Forget `legacy_flags` from state with `terraform state rm` so the live ConfigMap stays intact for the checkout team.
+4. Run `terraform plan` to confirm zero changes without deleting or recreating either ConfigMap.
+

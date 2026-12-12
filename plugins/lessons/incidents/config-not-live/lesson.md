@@ -13,9 +13,9 @@ incident:
   timeline:
     - {at: {min: 45, max: 120}, fault: true, set: {"ci-apply:configmap-only": {}}}
 hints:
-  - "Did the change reach the cluster? `oc get configmap web-config -n kestrel-shop -o yaml`."
-  - "How do the pods get FEATURE_FLAGS? Read the Deployment's container spec."
-  - "When did the running pods start, compared with the CI run? `oc get pods -n kestrel-shop -o wide` and `.status.startTime`."
+  - "Verify whether the change reached the cluster at all: inspect `oc get configmap web-config -n kestrel-shop -o yaml` and match it against the latest CI log in `ci/runs/`."
+  - "Check how `web` consumes `web-config`: run `oc get deploy web -n kestrel-shop -o yaml` and read the container's `envFrom` / `env` configuration."
+  - "Compare the CI run timestamp against when the current pods actually started: `oc get pods -n kestrel-shop -o custom-columns=NAME:.metadata.name,STARTED:.status.startTime`."
 quiz:
   questions:
     - id: start
@@ -27,7 +27,7 @@ quiz:
       prompt: Show that the new value is in the cluster.
       expect_regex: 'checkout-v2=on'
       hint: The value is in the ConfigMap the Deployment reads.
-      explanation: The ConfigMap has the new value. The apply worked.
+      explanation: "Checking the live ConfigMap first rules out a failed or skipped apply: `checkout-v2=on` is already in `kestrel-shop`, proving the gap is between the ConfigMap and the running containers."
     - id: cause
       prompt: Why do the pods still use the old value?
       options:
@@ -35,7 +35,7 @@ quiz:
         - {id: cache, label: "The router caches responses"}
         - {id: failed, label: "The apply failed half-way"}
       answer: env
-      explanation: "Environment variables are fixed at container start. A ConfigMap change doesn't touch the Deployment's template, so no rollout happens."
+      explanation: "Kubernetes resolves ConfigMap-backed environment variables (`env` / `envFrom`) once when a container starts and passes them into the process environment. Editing a ConfigMap does not change `spec.template` on the Deployment, so the Deployment controller sees no diff and never triggers a rollout."
     - id: proof
       prompt: Which observation proves it?
       options:
@@ -43,7 +43,7 @@ quiz:
         - {id: events, label: "There are no events in the namespace"}
         - {id: image, label: "The image tag is unchanged"}
       answer: start
-      explanation: A pod that started before the change can't have read it.
+      explanation: "Comparing each pod's `.status.startTime` against the CI apply timestamp is conclusive: a container that started before the ConfigMap was updated could not have read the new environment variable, regardless of image tag or namespace events."
     - id: fix
       prompt: What makes the next config change go live by itself?
       options:
@@ -51,12 +51,15 @@ quiz:
         - {id: restart, label: "`oc rollout restart` after every config change"}
         - {id: volume, label: "Nothing can; config changes always need a manual restart"}
       answer: hash
-      explanation: "The hash makes the template depend on the data. A manual restart works today and is forgotten next week."
+      explanation: "Adding a pod-template annotation such as `sha256(jsonencode(kubernetes_config_map_v1.web_config.data))` couples the Deployment's template to the ConfigMap's contents: whenever data changes, the annotation changes and Kubernetes performs a rolling restart automatically. Manual `oc rollout restart` steps break declarative delivery and are inevitably forgotten."
 ---
 
-**From #shop-ops, 09:30:** *"We turned checkout-v2 on in prod yesterday. The
-pipeline was green. The app still behaves as if it's off."*
+**From `#shop-ops`, 09:30:** *"We turned `checkout-v2` on in `FEATURE_FLAGS` in prod yesterday. The CI pipeline went green, but the live app still behaves as if the flag is off."*
 
-The investigation console works in a checkout of `kestrel-platform`, as a read-only identity: `git log`, `cat ci/runs/0003.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, `jq`. Nothing you type there can change the platform.
+The `web` Deployment in `kestrel-shop` serves traffic using configuration managed by `kestrel-platform`. Because the service stays healthy and keeps returning `200`s, there is no availability drop chart—the problem is a silent gap between what CI applied and what the running containers are serving.
 
-Press **Start incident**.
+Your investigation console opens inside a checkout of `kestrel-platform` with a read-only identity: `git log`, `cat ci/runs/<id>.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, and `jq`. Nothing you run can change the platform.
+
+**How to investigate:** Walk the delivery chain in order. First verify whether the new flag value actually landed in the cluster, then inspect how `deploy/web` loads `FEATURE_FLAGS`, and finally compare the CI run timestamp against the age and start time of the running pods.
+
+Press **Start incident**. Wait a moment for the pipeline run to land, then trace why a green apply did not take effect live.

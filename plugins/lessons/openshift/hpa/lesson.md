@@ -52,31 +52,52 @@ hints:
   - "`lifecycle { ignore_changes = [spec[0].replicas] }` keeps the value for creation and stops comparing it afterwards."
 ---
 
-A **HorizontalPodAutoscaler** watches load and writes the Deployment's
-`spec.replicas`. Terraform also writes `spec.replicas`, from the config. Two
-owners, one field: every plan sees "drift" (`replicas = "4" -> "2"`) and
-every apply scales the app back down, often at the busiest moment, because
-that's when the autoscaler had scaled it up.
+A **HorizontalPodAutoscaler (HPA)** continuously watches workload metrics such as CPU utilization and updates the target Deployment's `spec.replicas` as load changes. When your Terraform configuration also sets `replicas = 2` on `kubernetes_deployment_v1`, two controllers claim ownership of the same field. The moment traffic spikes and the HPA scales the app up to 4 or 6 pods, the next CI pipeline run reports "drift":
 
-`lifecycle { ignore_changes = [...] }` tells Terraform to stop comparing
-named attributes after creation. The value is still used when the resource is
-created.
+```text
+  ~ spec {
+      ~ replicas = "4" -> "2"
+```
+
+Every routine `terraform apply` — even an unrelated config tweak — then scales the service right back down to 2 pods, usually at the busiest point of the day.
+
+## Narrowing ownership with `ignore_changes`
+
+You still want Terraform to own the Deployment's container image, probes, labels, and resource requests, and you still want a brand-new Deployment to start at 2 replicas rather than 1. You only want Terraform to stop managing `spec.replicas` **after** creation.
+
+Terraform's `lifecycle` meta-argument solves this with `ignore_changes`:
 
 ```hcl
-lifecycle {
-  ignore_changes = [spec[0].replicas]
+resource "kubernetes_deployment_v1" "payments" {
+  # ...
+  spec {
+    replicas = 2 # applied on initial create, ignored on later plans
+    # ...
+  }
+
+  lifecycle {
+    # `spec` is a single-element block list in the provider schema,
+    # so nested attributes are addressed via spec[0].
+    ignore_changes = [spec[0].replicas]
+  }
 }
 ```
 
-The path follows the provider's schema: `spec` is a block list, so it's
-`spec[0]`. Keep it narrow. `ignore_changes = all`, or `[spec]`, would also
-hide an image change, and Terraform would stop deploying.
+With `ignore_changes = [spec[0].replicas]`, Terraform uses `replicas = 2` when creating the Deployment, then stops comparing that attribute during future plans and applies. The HPA becomes the sole owner of the live replica count.
 
-Another option is to leave `replicas` out entirely. On
-`kubernetes_deployment_v1` it's optional and computed, so an unset value
-isn't compared, but a new Deployment then starts at one replica.
+An alternative is to omit `replicas` from the `spec` block altogether. Because `replicas` is optional and computed on `kubernetes_deployment_v1`, Terraform will not try to manage it — but a freshly created Deployment then starts at Kubernetes's default of 1 pod until the HPA adjusts it.
+
+## Production hazards
+
+Keep `ignore_changes` as narrow as possible. Writing `ignore_changes = all` or `ignore_changes = [spec]` silences the replica diff, but it also hides container image bumps, environment variable edits, and CPU/memory changes. Terraform will report "No changes" while your deployments silently stop rolling out.
+
+> [!NOTE]
+> The lab cluster has no metrics server, so the HPA will not scale pods automatically here. Running `oc scale deployment web -n {ws}-shop --replicas=4` writes the exact same `spec.replicas` field that the HPA controller updates in production.
 
 ## Do it
 
-Make the autoscaler and Terraform stop fighting. The checks scale to 4 the
-way the autoscaler would, then plan and apply.
+Your starter `main.tf` defines the `{ws}-shop` namespace, the `web` Deployment (`replicas = 2`), and an HPA targeting `web` (2 to 6 pods at 70% CPU).
+
+1. Press **Run** to create the Deployment and HPA, then run `oc scale deployment web -n {ws}-shop --replicas=4` followed by `terraform plan` to watch Terraform try to reset `replicas` back to `2`.
+2. Add a `lifecycle` block to `kubernetes_deployment_v1.web` so Terraform ignores changes to `spec[0].replicas` and nothing else.
+3. Press **Run** and verify that scaling `web` to 4 leaves `terraform plan` clean while changing `var.image` still plans an update.

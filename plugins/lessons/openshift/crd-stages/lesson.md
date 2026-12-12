@@ -52,33 +52,58 @@ hints:
   - "Move the CRD resource into `crds/main.tf`, unchanged. The Run button applies `crds/` first, then the main configuration."
 ---
 
-A **CustomResourceDefinition** teaches the API server a new kind. Operators
-ship them: install the CRD, then create resources of its kind.
+A **CustomResourceDefinition (CRD)** extends the Kubernetes API server with a new resource kind — such as a `Promotion` managed by an operator. Naturally, you might define the CRD and its custom resources in the same `main.tf`. When you try to plan that configuration on a cluster where the CRD is not yet installed, Terraform fails before creating anything:
 
-The obvious Terraform config puts both in one place. Its plan fails before
-anything is created:
-
-```
+```text
 API did not recognize GroupVersionKind from manifest (CRD may not be installed)
 ```
 
-`kubernetes_manifest` builds its plan from the kind's **schema**, which it
-asks the API server for **at plan time**. During that first plan the CRD
-doesn't exist, so the kind is unknown. `depends_on` doesn't help: it orders
-the *apply*, and this fails at *plan*.
+## Why `kubernetes_manifest` fails at plan time
 
-Real fixes all come down to two stages:
+Typed resources like `kubernetes_namespace_v1` ship with their schema compiled into the provider binary. `kubernetes_manifest` can represent *any* API kind, so it has no built-in schema — instead, it asks the API server for the kind's OpenAPI schema **during `terraform plan`**.
 
-- **Two configurations, applied in order**: one for CRDs (and operators), one
-  for the resources. Each has its own state; a pipeline runs them one after
-  the other. This is the usual layout for platform repos.
-- A first run with `-target` for the CRD, then a full apply. That works once,
-  but it's a manual step every new cluster needs, so avoid it.
-- Typed resources, or Helm, which don't read schemas at plan time. Neither
-  exists for an arbitrary CRD's kind.
+Because Terraform must plan every resource in a configuration before it applies any of them, `kubernetes_manifest.promotion` asks the API server for the `Promotion` schema while `kubernetes_manifest.crd` is still only planned. The API server has never heard of `Promotion`, and planning aborts.
 
-Here the Run button applies `crds/` first, then `main.tf`.
+Adding `depends_on = [kubernetes_manifest.crd]` does not help: `depends_on` controls **apply-time** ordering, and this failure happens earlier, at **plan time**.
+
+## Splitting into two stages
+
+The production pattern for CRDs and operators is **two separate root configurations**, each with its own directory and state file, run sequentially by your pipeline:
+
+```text
+crds/
+  main.tf   # Stage 1: installs CRDs (and operator subscriptions)
+main.tf     # Stage 2: plans and applies custom resources of those kinds
+```
+
+Because Stage 1 finishes its `terraform apply` before Stage 2 runs `terraform plan`, the CRD is already registered on the API server when Stage 2 looks up its schema:
+
+```hcl
+# Stage 1 (crds/main.tf) — independent root with its own locals and state
+locals {
+  group = "${var.ws}.lab.example"
+}
+
+resource "kubernetes_manifest" "crd" {
+  manifest = {
+    apiVersion = "apiextensions.k8s.io/v1"
+    kind       = "CustomResourceDefinition"
+    metadata   = { name = "promotions.${local.group}" }
+    # ...
+  }
+}
+```
+
+## Gotchas
+
+- **Separate roots do not share `locals`**: `crds/main.tf` is its own root module, so any `locals` block referenced by the moved resource (such as `local.group`) must also be declared there.
+- **One owner per object**: Delete `kubernetes_manifest.crd` from `main.tf` once `crds/main.tf` owns it. Keeping the CRD in both configurations puts two state files in conflict over the same cluster-scoped object.
+- **Avoid `-target` workarounds**: Running `terraform apply -target=kubernetes_manifest.crd` followed by a full apply gets past the error once, but it breaks unattended automation every time you bootstrap a new cluster.
 
 ## Do it
 
-Move the CRD into `crds/main.tf` so both stages apply.
+Your starter `main.tf` defines both `kubernetes_manifest.crd` and `kubernetes_manifest.promotion` (two promotions in `{ws}-shop`). The workspace also includes `crds/main.tf`, which the **Run** button applies before `main.tf`.
+
+1. Run `terraform plan` to observe the plan-time *GroupVersionKind* error.
+2. Move `kubernetes_manifest.crd` — and the `locals` definition it uses — into `crds/main.tf`, and remove `kubernetes_manifest.crd` from `main.tf`.
+3. Press **Run** so Stage 1 installs the CRD and Stage 2 creates both `Promotion` resources, then check them with `oc get crd promotions.{ws}.lab.example` and `oc get promotions.{ws}.lab.example -n {ws}-shop`.

@@ -66,27 +66,39 @@ quiz:
       explanation: "The operator reconciles its objects continuously; taking them over starts a loop of conflicts. Terraform's job is the input the operator reads: the subscription and the custom resource."
 ---
 
-The `kubernetes` and `helm` providers can manage anything the API server
-accepts. That doesn't mean they should. Each object needs **one owner**, and
-Terraform is a good owner for things that change slowly, need review, and
-depend on other infrastructure:
+The `kubernetes` and `helm` providers can create almost any object the OpenShift API server accepts. That does not mean Terraform should own everything in the cluster. Reliable platforms follow one rule: **one owner per object**.
 
-| Layer | Usually owned by |
-|---|---|
-| The cluster itself | the OpenShift installer (IPI/UPI), or Terraform for the cloud underneath, in a separate configuration |
-| Projects, quotas, LimitRanges, RBAC, NetworkPolicy baselines | Terraform |
-| Operators and their custom resources | Terraform (the subscription and the CR); the operator owns what it creates |
-| App releases: Deployments, Services, Routes | GitOps (Argo CD) or Helm via CI; Terraform only when releases are rare |
-| Replica counts, generated Secrets, controller-written fields | controllers |
+Terraform is built for slow-changing, review-gated infrastructure that often connects to cloud or external systems. Continuous controllers, OLM operators, and GitOps engines are built for rapid reconciliation and frequent application releases.
 
-The boundary questions in practice:
+| Layer | Typical owner | Why |
+|---|---|---|
+| Cluster provisioning | OpenShift installer (IPI/UPI), or a separate cloud-infra Terraform root | Providers must be configured before in-cluster plans can run |
+| Projects, quotas, LimitRanges, RBAC, NetworkPolicy baselines | Terraform | Slow-changing platform frame that benefits from PR review and drift checks |
+| Operators and their custom resources | Terraform owns the Subscription and CR; the operator owns what it creates | Operators reconcile generated objects continuously |
+| App releases (Deployments, Services, Routes) | GitOps (Argo CD) or Helm in CI; Terraform only for infrequent releases | Keeps high-frequency app deploys out of platform state |
+| Replica counts, generated Secrets, status fields | Cluster controllers (HPA, router, SCC) | Runtime state changes constantly without human commits |
 
-- **Install versus configure.** Providers are configured at plan time, so one
-  run can't create a cluster and then talk to it.
-- **Two reconcilers.** Terraform and Argo CD both correcting the same object
-  never converge.
-- **Helm inside Terraform.** `helm_release` tracks the release, not the
-  objects in it.
-- **Environments.** CLI workspaces versus separate root configurations.
+## Four boundaries that break when crossed
 
-Your workspace reproduces the first and the last. Use the command buttons.
+- **Install versus configure**: Terraform initializes every provider *during `terraform plan`*, before any resource is created. A single configuration cannot both provision a cluster and pass its newly generated kubeconfig into `provider "kubernetes"` — and `depends_on` only orders applies, never provider setup:
+
+```hcl
+# Fails at plan time: local_file.kubeconfig does not exist yet
+provider "kubernetes" {
+  config_path = local_file.kubeconfig.filename
+}
+```
+
+  Provision the cluster in one root (or with the OpenShift installer) and configure in-cluster resources in a second root applied afterwards.
+
+- **Two reconcilers on one object**: Running both Terraform and Argo CD against the same Deployment creates a permanent loop where each tool reverts the other. Split ownership cleanly: Terraform creates the project, quotas, RBAC, and Argo CD `Application` objects; Argo CD syncs the app's Deployments, Services, and Routes.
+- **Helm and operator opacity**: `helm_release` tracks the chart, version, values, and revision metadata — not manual `oc edit` changes to the rendered Deployments underneath. Similarly, never put an operator-managed ConfigMap under Terraform; configure the operator through its custom resource instead.
+- **CLI workspaces versus environment directories**: With the `kubernetes` backend, each CLI workspace writes its own Secret (`tfstate-<workspace>-<secret_suffix>`) behind a single configuration. That works for identical copies, whereas diverging environments belong in separate `envs/*` root directories.
+
+## Investigate before answering
+
+Your workspace reproduces two of these boundaries live: `cluster/main.tf` attempts to create a kubeconfig and configure `provider "kubernetes"` in the same run, and the root directory uses the `kubernetes` backend with both `default` and `prod` CLI workspaces in `{ws}-state`.
+
+1. Run `terraform -chdir=cluster plan` and read why provider configuration fails before any resource is created.
+2. Run `terraform workspace list` and `oc get secrets -n {ws}-state` to see how the `kubernetes` backend stores each CLI workspace's state.
+3. Use what you observed — along with the ownership boundaries above — to answer the five questions below.

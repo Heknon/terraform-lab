@@ -58,39 +58,48 @@ checks:
     title: The plan is clean
     no_changes: true
 hints:
-  - "CI scripts branch on `-detailed-exitcode`: exit 2 posts the plan for review, exit 0 says nothing to do."
-  - "A saved plan records the state it was made from. If the state changes (any apply), Terraform refuses the old plan: it was reviewed against a world that no longer exists."
-  - "`-target` applies only the named resources (and what they depend on). Everything else stays planned but unapplied until a full apply."
+  - "Save the plan and get a CI-friendly exit code with `terraform plan -detailed-exitcode -out=ci.tfplan`; exit code `2` signals changes are present."
+  - "Ship only `flags` with `terraform apply -auto-approve -target=kubernetes_config_map_v1.flags`, then run `terraform apply ci.tfplan` to see Terraform reject the stale plan."
+  - "After the stale-plan error, run a fresh full `terraform plan -out=ci.tfplan && terraform apply ci.tfplan` (or `terraform apply -auto-approve`) so `prices` also updates to `USD`."
 ---
 
-In CI, Terraform runs in two stages with a human in between:
+In CI pipelines, Terraform runs in two stages with a human review in between:
 
-1. **Plan** on the pull request: `terraform plan -out=ci.tfplan`. The plan
-   is posted for review and the file kept as an artifact.
-2. **Apply** after approval: `terraform apply ci.tfplan`. This applies
-   exactly what was reviewed, not a fresh plan that may differ.
+1. **Plan on the pull request:** `terraform plan -detailed-exitcode -out=plan.tfplan` computes the exact diff, saves it as a binary plan file, and returns a machine-readable exit code.
+2. **Apply after approval:** `terraform apply plan.tfplan` executes the saved plan verbatim — applying *only* what the reviewer approved, rather than computing a fresh plan that might have changed in the meantime (and without needing `-auto-approve`).
 
-`-detailed-exitcode` makes the plan's result machine-readable: **0** no
-changes, **1** error, **2** changes present. Without it, "changes" and "no
-changes" both exit 0.
+By default, `terraform plan` exits `0` whether changes exist or not. Adding `-detailed-exitcode` lets CI branch cleanly:
 
-A saved plan is tied to the state it was computed from. If anything changes
-the state in between, the plan is **stale** and Terraform refuses it: *"Saved
-plan is stale"*. That's protection, not a bug. The reviewer approved a diff
-against a state that no longer exists. Re-plan and review again.
+| Exit code | Meaning | Typical CI action |
+|---|---|---|
+| `0` | Succeeded, no changes | Skip approval and apply |
+| `1` | Error (syntax, auth, provider failure) | Fail the pipeline |
+| `2` | Succeeded, changes present | Post diff for review and archive the `.tfplan` artifact |
 
-`-target=ADDRESS` limits a plan or apply to some resources and their
-dependencies. It's an escape hatch for emergencies, and Terraform warns every
-time. Everything outside the target stays as it was, so code and cluster
-disagree until someone runs a full apply. A config that "only works with
--target" is a design problem.
+A saved plan embeds the exact state snapshot (lineage and serial) it was built from. If *any* other apply modifies state before the plan runs, Terraform rejects `terraform apply plan.tfplan` with **`Saved plan is stale`**. That refusal is a safety guard: the reviewer approved changes against a world that no longer exists, so CI must re-plan and re-review.
+
+During an outage, teams sometimes use **`-target=ADDRESS`** to apply one urgent resource (and its dependencies) while holding back other pending changes:
+
+```bash
+# 1. CI saves a plan with machine-readable exit status (0=clean, 1=error, 2=changes)
+terraform plan -detailed-exitcode -out=plan.tfplan
+
+# 2. Emergency hotfix applies only one resource, bumping the state serial
+terraform apply -auto-approve -target=kubernetes_config_map_v1.limits
+
+# 3. Attempting to apply the earlier saved plan now fails as stale
+terraform apply plan.tfplan
+```
+
+> [!WARNING]
+> Treat `-target` strictly as an emergency escape hatch: everything outside the targeted address stays unapplied, leaving code and cluster out of sync until a full apply converges the workspace. Also treat saved `.tfplan` files like state files — they contain full attribute values (including secrets) and should never be committed to Git.
 
 ## Do it
 
-The code in `main.tf` is a pull request that changes both ConfigMaps. Play it
-through in the console:
+Your workspace already has namespace `{ws}-shop` with two ConfigMaps (`flags` with `new_checkout = "false"`, and `prices` with `currency = "EUR"`). `main.tf` represents a pull request that changes both (`new_checkout = "true"` and `currency = "USD"`). Play through the CI sequence in the console:
 
-1. plan for review, saved, with an exit code CI can use;
-2. ship the urgent `flags` hotfix alone;
-3. try the reviewed plan;
-4. converge.
+1. Run `terraform plan -detailed-exitcode -out=ci.tfplan` and observe exit code `2` (changes present).
+2. Ship the urgent `flags` hotfix alone using `terraform apply -auto-approve -target=kubernetes_config_map_v1.flags`, leaving `prices` waiting.
+3. Try applying the previously reviewed plan (`terraform apply ci.tfplan`) and read why Terraform refuses it as stale.
+4. Generate a fresh plan (or run a full `terraform apply`) so `prices` updates to `USD` and the workspace converges to a clean plan.
+

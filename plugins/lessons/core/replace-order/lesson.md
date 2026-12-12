@@ -34,44 +34,78 @@ checks:
     title: Nothing left to do
     no_changes: true
 hints:
-  - "Every argument of `local_file` forces replacement. A change of content is a delete and a create."
-  - "`create_before_destroy` alone, with the same filename, writes the new file and then deletes the old resource, whose file is at the same path."
-  - "Two objects existing at the same time need two names. Put the version in the filename."
+  - "Run `terraform plan -var app_version=2.0` first. Because `local_file` cannot update content in place, the plan shows `-/+` (`# forces replacement`): destroy first, then create."
+  - "Adding `lifecycle { create_before_destroy = true }` flips the order to `+/-`, but if both the old and new resource share `out/release.conf`, destroying the old resource deletes the new file."
+  - "Give each version its own filename matching `out/release-*.conf`, such as `\"${path.module}/out/release-${var.app_version}.conf\"`."
 ---
 
-Some changes can't be made in place. A Kubernetes PVC's storage class, a
-`local_file`'s content, a TLS certificate's subject all force
-**replacement**. The plan marks them `-/+` and says *"forces replacement"*
-next to the argument.
+Some attributes cannot be updated in place. Changing a Kubernetes PVC's storage
+class, a TLS certificate's subject, or a `local_file`'s `content` forces
+**replacement**. In `terraform plan`, you see `-/+` alongside `# forces replacement`.
 
-By default Terraform **deletes first, then creates**. Between the two steps
-the thing doesn't exist. For a release file the server reads, that gap is an
-outage.
+## Default order vs. `create_before_destroy`
+
+By default, Terraform **destroys the old object before creating the new one**.
+When a web server reads that file on every request, the gap between delete and
+create is an outage. Adding `lifecycle { create_before_destroy = true }` reverses
+the sequence (`+/-` in the plan)—but it introduces a subtle requirement: during
+the handoff, **both objects exist at the same time**.
+
+```text
+Default (-/+):
+  delete old ──► [GAP: no release file!] ──► create new
+
+create_before_destroy with SAME filename (+/-):
+  overwrite release.conf ──► delete old (same path!) ──► [FILE GONE!]
+
+create_before_destroy with UNIQUE filename (+/-):
+  create release-2.0.conf ──► (both exist briefly) ──► delete release-1.0.conf
+```
+
+With a fixed name, one of two bad things happens:
+- An API that enforces uniqueness (like a Kubernetes namespace) rejects the create
+  with `AlreadyExists`.
+- A resource that overwrites in place (like `local_file`) writes the new content
+  to the same path, and then the destroy step deletes that path—leaving no file at
+  all.
+
+## Pairing `create_before_destroy` with a unique name
+
+Include something that changes per version—a version string, a content hash, a
+`random_id` with `keepers`, or Kubernetes `generate_name`—so the new object can
+coexist beside the old one:
 
 ```hcl
-lifecycle {
-  create_before_destroy = true
+resource "local_file" "config" {
+  filename = "${path.module}/out/kestrel-${var.release}.conf"
+  content  = "release=${var.release}\n"
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 ```
 
-reverses the order (`+/-` in the plan): create the replacement, switch
-anything that refers to it, then delete the old one.
-
-The catch: during that window, **both objects exist**. If they need the same
-unique name, a few things can happen:
-
-- The create fails: a namespace named `shop` already exists.
-- Or worse, the create "succeeds" by overwriting, and deleting the old object
-  then removes the new one. That is what happens to a file at the same path.
-
-So create-before-destroy needs a name that differs between the two: a version,
-a hash, or a `random_id` with `keepers`. Or let the API generate the name, the
-way Kubernetes does with `generate_name`.
-
-`create_before_destroy` spreads. Terraform also turns it on for everything the
-resource depends on, because they must stay alive until the new object exists.
+> [!NOTE]
+> `create_before_destroy` propagates upstream: Terraform automatically applies
+> create-before-destroy ordering to any resource that this resource depends on,
+> because dependencies must stay alive until the replacement is created.
 
 ## Do it
 
-Make an upgrade from 1.0 to 2.0 leave exactly one release file, with no moment
-without one. The checks plan and apply `-var app_version=2.0`.
+The starter writes `out/release.conf` with default `app_version = "1.0"`. The web
+server reads any file matching `out/release-*.conf`.
+
+1. Press **Run** to apply version `1.0`, then preview an upgrade in the console:
+
+```bash
+terraform plan -var app_version=2.0
+```
+
+   Notice the `-/+` (destroy-then-create) action.
+2. Update `local_file.release` in `main.tf` to:
+   - use a version-specific filename matching `out/release-*.conf`
+     (`"${path.module}/out/release-${var.app_version}.conf"`), and
+   - set `lifecycle { create_before_destroy = true }`.
+3. Press **Run**, then run `terraform plan -var app_version=2.0` again to confirm
+   the plan now shows `+/-` (create-then-destroy), and check `ls out/`.

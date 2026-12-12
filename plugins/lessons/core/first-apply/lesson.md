@@ -36,37 +36,78 @@ checks:
     title: Nothing left to do
     no_changes: true
 hints:
-  - "`local_file` takes `filename` and `content`. `path.module` is the directory of this configuration: `filename = \"${path.module}/pet.txt\"`."
-  - "Referencing `random_pet.name.id` from the file is what tells Terraform to create the pet first. You never write the order down."
-  - "Run plans and saves the plan as `tfplan`. Read it with `terraform show tfplan`, then `terraform apply tfplan`."
+  - "`local_file` takes `filename` and `content`. Use `path.module` for the current directory: `filename = \"${path.module}/pet.txt\"`."
+  - "Setting `content = random_pet.name.id` does two jobs: it passes the generated name and tells Terraform to create `random_pet.name` before `local_file.pet`."
+  - "Press **Run** to execute `terraform init` and `terraform plan -out=tfplan`, then run `terraform show tfplan` and `terraform apply tfplan` in the console."
 ---
 
-Terraform's loop has three steps, and this lesson does each one by hand.
+Terraform is declarative: you describe the end state you want in `.tf` files, and
+Terraform works out the steps to get there by comparing three things:
 
-1. **Write** what you want in `.tf` files. The `terraform` block says which providers you
-   need and which versions you accept; `terraform init` downloads them (here from the lab's
-   local mirror) and records the exact versions in `.terraform.lock.hcl`.
-2. **Plan.** Terraform compares the configuration with its *state* (what it created before)
-   and with the real world, and prints the difference: `+` create, `~` update, `-` destroy,
-   `-/+` replace. With `-out=tfplan` it saves that plan to a file.
-3. **Apply.** `terraform apply tfplan` executes exactly the saved plan. Plain `terraform apply`
-   plans again and asks; in CI there is nobody to ask, so pipelines always save the plan they
-   reviewed and apply that file.
+```text
+  .tf config (desired state)
+         │
+         ▼  plan compares
+  terraform.tfstate (what Terraform manages) ◄──► real world (files, APIs)
+```
 
-After the apply, Terraform writes `terraform.tfstate`: the IDs and attributes of everything it
-manages. That file, not the `.tf` files, is how it knows `random_pet.name` already exists and
-should not get a new name on the next run.
+Every change follows the same three-step workflow:
+
+1. **Init (`terraform init`)** reads `required_providers` in the `terraform` block,
+   downloads the matching provider plugins (here from the lab's local mirror), and
+   records exact versions and checksums in `.terraform.lock.hcl`.
+2. **Plan (`terraform plan -out=tfplan`)** refreshes state, computes the diff
+   without changing anything, and saves the exact actions to `tfplan`:
+   `+` create, `~` update in place, `-` destroy, `-/+` replace.
+3. **Apply (`terraform apply tfplan`)** executes *only* the saved plan, with no
+   re-planning and no interactive prompt. Pipelines rely on saved plans so what
+   was reviewed is guaranteed to be what runs.
+
+After `apply`, Terraform writes `terraform.tfstate` with the IDs and attributes of
+every managed resource. That state file—not your `.tf` files—is how Terraform
+remembers `random_pet.name` already exists and keeps the same name on future runs.
+
+## Resources and outputs
+
+A `resource` block declares something Terraform manages (`resource "<TYPE>" "<NAME>"`),
+and an `output` block exposes a value after `apply`:
+
+```hcl
+resource "local_file" "notice" {
+  filename = "${path.module}/notice.txt" # path.module is this directory
+  content  = random_pet.name.id          # references another resource's attribute
+}
+
+output "notice_path" {
+  value = local_file.notice.filename     # read later with `terraform output`
+}
+```
+
+Referencing `random_pet.name.id` inside `local_file` tells Terraform to create the
+pet first and wait for its generated ID before writing the file. You do not need to
+specify resource order manually.
+
+> [!TIP]
+> Avoid running plain `terraform apply` here: it generates a brand-new plan instead
+> of executing `tfplan`. If you edit `main.tf` after planning, press **Run** again
+> so `tfplan` reflects your latest edits before you apply it.
 
 ## Do it
 
-The starter declares a `random_pet`. Add a `local_file` that writes the pet's name to
-`pet.txt`, and an output `pet_name`. Press **Run** (it runs `init` and `plan -out=tfplan`),
-read the plan, then apply it from the console:
+The starter already configures the `random` and `local` providers and declares
+`resource "random_pet" "name"`.
+
+1. Add a `local_file` resource named `pet` whose `filename` is
+   `"${path.module}/pet.txt"` and whose `content` is `random_pet.name.id`.
+2. Add an `output` named `pet_name` returning `random_pet.name.id`.
+3. Press **Run** (this runs `terraform init` and `terraform plan -out=tfplan`),
+   then inspect and apply the saved plan in the console:
 
 ```bash
 terraform show tfplan
 terraform apply tfplan
+terraform state list
 ```
 
-Press **Run** again afterwards: the plan says *No changes*. The pet keeps its name because
-state remembers it.
+4. Press **Run** one more time. The plan should report *No changes*—the pet keeps
+   its original name because `terraform.tfstate` remembers it.

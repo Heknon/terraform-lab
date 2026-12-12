@@ -54,33 +54,49 @@ hints:
   - "`atomic = true` rolls back to the last good revision when the upgrade fails; `cleanup_on_fail = true` deletes resources the failed upgrade created."
 ---
 
-`helm_release` installs or upgrades a chart, the way `helm upgrade --install`
-does. Terraform tracks the release; Helm tracks its revisions, as Secrets in
-the release's namespace (`sh.helm.release.v1.shop.v3`), labelled with the
-revision number and a `status`.
+`helm_release` manages a Helm chart through the same install-or-upgrade lifecycle as `helm upgrade --install`. Terraform tracks the release configuration in its state, while Helm records every revision inside the release's namespace as a Kubernetes Secret (such as `sh.helm.release.v1.shop.v2`) labelled with `owner=helm`, `name`, `version`, and `status`.
 
-What happens to a bad upgrade depends on three arguments:
+## Preventing half-broken upgrades
 
-| Arguments | Upgrade with a tag that doesn't exist |
+What happens when someone ships a nonexistent image tag or a broken template depends on four arguments on `helm_release`:
+
+| Settings | Result when an upgrade ships a broken image tag |
 |---|---|
-| `wait = false` | applies green at once; pods fail to pull afterwards |
-| `wait = true` (the default), `timeout` | waits up to `timeout` seconds, fails; the revision is `failed` and the Deployment is left on the bad tag |
-| `+ atomic = true` | fails, then **rolls back**: a new revision with the previous values, `deployed` |
+| `wait = false` | Apply exits green immediately; pods fail in `ImagePullBackOff` afterwards with no CI signal |
+| `wait = true` (default) + `timeout` | Helm waits up to `timeout` seconds, then fails; the latest revision stays `failed` and the Deployment still points at the bad tag |
+| `+ atomic = true` | Apply fails **and** Helm rolls back automatically, creating a new `deployed` revision with the last good spec |
+| `+ cleanup_on_fail = true` | Also removes any brand-new objects that only the failed revision created |
 
-Without `atomic`, the Deployment's rolling update usually keeps the old pods
-serving, but the release is `failed` and the cluster no longer matches any
-revision you'd choose. `atomic` puts it back. `cleanup_on_fail` also deletes
-objects that only the failed revision created. The default `timeout` is 300
-seconds; set one that matches how long your app takes to become ready.
+Without `atomic`, a Deployment's rolling update may keep old pods serving traffic, but the Helm release itself is stuck in `failed` and the cluster's desired spec still references the broken tag until someone intervenes manually.
 
-After a rolled-back apply, Terraform's state may hold the bad value. The next
-plan shows the difference, and an apply with the good value converges.
+```hcl
+resource "helm_release" "payments" {
+  name      = "payments"
+  namespace = kubernetes_namespace_v1.payments.metadata[0].name
+  chart     = "${path.module}/chart" # or set repository + chart + pinned version
 
-A chart can live next to the config (`chart = "${path.module}/chart"`), as
-here, or in a repository (`repository` plus `chart` and `version`). Pin
-`version` for a repository chart.
+  values = [yamlencode({
+    image = { tag = var.image_tag }
+  })]
+
+  wait            = true # wait until workloads are Ready
+  timeout         = 60   # fail fast instead of waiting the 300s default
+  atomic          = true # roll back to the previous good revision on failure
+  cleanup_on_fail = true # delete newly added resources from the failed upgrade
+}
+```
+
+For charts fetched from a remote repository (`repository` + `chart`), always pin `version` so a routine `terraform apply` never pulls a surprise chart upgrade.
+
+## Production hazards
+
+- **Tune `timeout` to your app**: The default is 300 seconds. Set it slightly above your normal rollout time so healthy releases succeed, while broken ones roll back promptly instead of hanging CI.
+- **State after an atomic rollback**: Because the apply failed after rolling back in the cluster, the next `terraform plan` shows the difference between the rolled-back cluster and your config. Applying the good tag again brings state and cluster back into sync.
 
 ## Do it
 
-Make a failed upgrade roll back on its own. The checks try tag `9.9`, then
-the good one.
+Your starter `main.tf` deploys the local `./chart` as `helm_release.shop` in `{ws}-shop` with `var.image_tag` (default `"1.1"`), `wait = true`, and `timeout = 60`.
+
+1. Press **Run** to deploy revision 1 (`1.1`), then simulate a bad release with `terraform apply -auto-approve -var image_tag=9.9`. Run `oc get secrets -n {ws}-shop -l owner=helm -L version,status` and `oc get pods -n {ws}-shop` to see the release stuck in `failed`.
+2. Add `atomic = true` and `cleanup_on_fail = true` to `helm_release.shop` (keeping `wait = true` and `timeout = 60`).
+3. Press **Run** to converge on tag `1.1`, then verify that retrying `image_tag=9.9` fails the apply while leaving the latest revision `deployed` on `1.1`. Finish with **Run** so the plan is clean.

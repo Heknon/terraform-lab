@@ -45,45 +45,97 @@ checks:
       done
     fail: A pod runs as root, or claims nonroot-v2 while using a project-range UID.
 hints:
-  - "The pod is never created, so look at the ReplicaSet's events, not the pod's."
-  - "`restricted-v2`, the default SCC, runs each pod as a UID from the project's range and refuses `runAsUser: 0`. The httpd image works with any UID, so the simplest fix is to stop asking for root."
-  - "If you need a fixed non-root UID, grant a ServiceAccount the ClusterRole `system:openshift:scc:nonroot-v2` with a RoleBinding, set `service_account_name`, and `run_as_user = 1001`."
+  - "The Deployment is accepted, but its ReplicaSet fails to create pods. Run `oc get events -n {ws}-reports --sort-by=.lastTimestamp` to see the exact SCC rejection."
+  - "The default `restricted-v2` SCC assigns each pod a UID from the project's `uid-range` and forbids `runAsUser: 0`. Because this httpd image works with any UID, removing `run_as_user = 0` is the simplest fix."
+  - "If you need a fixed non-root UID (such as `1001`), create a `kubernetes_service_account_v1`, bind it to ClusterRole `system:openshift:scc:nonroot-v2` with a `kubernetes_role_binding_v1`, set `service_account_name` on the pod spec, and add `depends_on` for the RoleBinding."
 ---
 
-Kubernetes leaves "who may run as root?" to admission plugins. OpenShift
-answers with **SecurityContextConstraints (SCCs)**. Every pod is checked
-against the SCCs that its ServiceAccount, or the user creating it, may
-`use`, and is admitted by the first one that allows it.
-
-| SCC | UID | Who gets it |
-|---|---|---|
-| `restricted-v2` | a UID from the project's range (the `uid-range` annotation from earlier); no root | every authenticated ServiceAccount |
-| `nonroot-v2` | any non-zero UID the pod asks for | only who is granted it |
-| `anyuid`, `privileged` | anything, root included | administrators decide |
-
-The pod gets the SCC it was admitted under in its
+OpenShift enforces pod security through **SecurityContextConstraints (SCCs)**.
+Whenever a pod is created, OpenShift checks it against the SCCs that its
+ServiceAccount (or the user creating it) is permitted to `use`, admits the pod
+under the most restrictive matching SCC, and records that SCC in the pod's
 `openshift.io/scc` annotation.
 
-A pod that asks for `runAsUser: 0` matches no SCC its ServiceAccount may use.
-The ReplicaSet's create fails with *"unable to validate against any security
-context constraint"*. Terraform sees a rollout that never finishes.
+| SCC | Allowed UIDs | Who may use it |
+|---|---|---|
+| `restricted-v2` | Arbitrary UID from the project's `uid-range` annotation; no root | Every authenticated ServiceAccount (default) |
+| `nonroot-v2` | Any non-zero UID the pod explicitly requests | Only ServiceAccounts granted it via RBAC |
+| `anyuid`, `privileged` | Anything, including UID 0 (root) | Cluster administrators only |
 
-Two honest fixes:
+## Why `run_as_user = 0` stalls the rollout
 
-1. **Run as any UID.** Most images that "need root" don't. Images built for
-   OpenShift (such as UBI's) only need group-writable directories. Remove
-   the `runAsUser` and `restricted-v2` assigns a UID.
-2. **A fixed non-root UID.** When files must always belong to UID 1001,
-   create a ServiceAccount, bind it to `system:openshift:scc:nonroot-v2` with
-   a RoleBinding, and run as 1001.
+The starter Deployment asks for `run_as_user = 0`. No SCC available to the
+default ServiceAccount permits root, so the ReplicaSet fails to create pods
+with *"unable to validate against any security context constraint ...
+runAsUser: Invalid value: 0"*. Just like a quota failure, the Deployment object
+itself succeeds while Terraform times out waiting for available pods—the real
+diagnostic is in `oc get events -n {ws}-reports`.
 
-Granting `anyuid` to make an error go away is the wrong fix: it lets the
-pod run as root.
+## Two production-safe fixes
 
-The solution also uses a **data source**, `data "kubernetes_service_account_v1"`,
-to read the namespace's `default` ServiceAccount. A data source reads
-something Terraform doesn't manage.
+1. **Let `restricted-v2` assign an arbitrary UID.** Most container images that
+   claim to "need root" do not—images built for OpenShift (such as UBI-based
+   images and this lab's `httpd` image) only require group-writable directories
+   owned by GID `0`. Remove `run_as_user = 0`, and `restricted-v2` runs the
+   container safely with a UID from the namespace's range.
+2. **Pin a fixed non-root UID with `nonroot-v2`.** When legacy software or
+   shared storage requires a consistent UID across restarts (for example,
+   `1001`), create a dedicated ServiceAccount, bind it to OpenShift's built-in
+   `system:openshift:scc:nonroot-v2` ClusterRole, and reference it from the
+   Deployment:
+
+```hcl
+resource "kubernetes_service_account_v1" "worker" {
+  metadata {
+    name      = "worker"
+    namespace = kubernetes_namespace_v1.reports.metadata[0].name
+  }
+}
+
+resource "kubernetes_role_binding_v1" "worker_nonroot" {
+  metadata {
+    name      = "worker-nonroot-v2"
+    namespace = kubernetes_namespace_v1.reports.metadata[0].name
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = "system:openshift:scc:nonroot-v2"
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.worker.metadata[0].name
+    namespace = kubernetes_namespace_v1.reports.metadata[0].name
+  }
+}
+```
+
+Then set `service_account_name = kubernetes_service_account_v1.worker.metadata[0].name`
+on the pod spec, configure `security_context` with `run_as_user = 1001`,
+`run_as_non_root = true`, and `allow_privilege_escalation = false`, and add
+`depends_on = [kubernetes_role_binding_v1.worker_nonroot]` so pods are not
+admitted before the RBAC grant exists.
+
+> [!CAUTION]
+> Never grant `anyuid` or `privileged` just to make an SCC error disappear.
+> Allowing UID 0 weakens container isolation for the entire ServiceAccount and
+> is blocked by policy in most production clusters.
+
+Notice that if you ever need to inspect a cluster-created object Terraform does
+not manage—such as a namespace's built-in `default` ServiceAccount—you can read
+it with a **data source** (`data "kubernetes_service_account_v1"`).
 
 ## Do it
 
-Get two pods running, admitted by a non-root SCC.
+The starter creates namespace `{ws}-reports` and a 2-replica `reports`
+Deployment that fails admission because of `run_as_user = 0`.
+
+1. Press **Run** and inspect `oc get events -n {ws}-reports --sort-by=.lastTimestamp`
+   to confirm the SCC rejection.
+2. Fix the Deployment using either approach: drop `run_as_user = 0` to run
+   under `restricted-v2`, or create a ServiceAccount bound to
+   `system:openshift:scc:nonroot-v2` and run as a fixed non-zero UID such as
+   `1001`.
+3. Press **Run**, then verify with the `oc get pods` command that both pods are
+   running non-root under `restricted-v2` or `nonroot-v2`.
+

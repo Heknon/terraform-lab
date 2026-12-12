@@ -37,37 +37,79 @@ checks:
     title: Nothing left to do
     no_changes: true
 hints:
-  - "Press Run, then compare `out/summary.txt` with `out/config.txt`. Which release does each one name?"
-  - "A data source is read during the **plan** whenever its arguments are already known. A hard-coded path is always known."
-  - "If an argument refers to a resource that doesn't exist yet, Terraform can't know it at plan time, so it waits and reads the data source during the apply, after that resource."
+  - "Press **Run** first, then run `cat out/summary.txt out/config.txt`. Notice that `summary.txt` still mentions `old-build`."
+  - "A `data` block reads during `plan` whenever all of its arguments are already known. A literal path string is always known."
+  - "Set `filename = local_file.config.filename` on `data \"local_file\" \"config\"` so Terraform creates an edge from the resource to the data source."
 ---
 
-Terraform never asks you to put resources in order. It builds a **dependency
-graph** from references: `content = random_pet.release.id` means "the pet
-first". `terraform graph` prints that graph.
+Terraform does not execute blocks from top to bottom. Instead, it parses every
+reference (`random_pet.release.id`, `local_file.config.filename`) to build a
+directed **dependency graph**, then walks independent branches in parallel. You can
+inspect that graph at any time with `terraform graph`.
 
-This workspace has a configuration that "worked yesterday". A file from an earlier
-build, `out/config.txt`, is still in the directory. Run it and read what it wrote.
+## Why literal paths break ordering
 
-Two things make this go wrong:
+When two blocks repeat the same literal string, Terraform sees no relationship
+between them:
 
-- **Data sources read at plan time when they can.** `data "local_file"` with a
-  literal `filename` has nothing unknown in it, so Terraform reads the file while
-  planning, before any resource has changed. It reads whatever file is there:
-  here the stale one.
-- **A literal string is not a reference.** Writing the same path twice gives
-  Terraform no edge between `local_file.config` and the data source, so it
-  doesn't know the read must wait.
+```text
+Broken (literal path — two disconnected branches):
+  random_pet.release ──► local_file.config
+  data.local_file.config ──► local_file.summary
 
-From an empty directory it is worse: there is no file, and the plan fails.
+Fixed (attribute reference — one ordered chain):
+  random_pet.release ──► local_file.config ──► data.local_file.config ──► local_file.summary
+```
 
-You could add `depends_on = [local_file.config]`, and it would work. But
-`depends_on` on a data source postpones the read to apply time on *every* plan,
-and it tells the next reader nothing about why. Prefer a reference that
-carries the dependency: use the resource's own attribute as the argument.
+Data sources add a second twist: **Terraform reads a `data` source during `plan`
+whenever all of its arguments are already known.** Because `"${path.module}/out/config.txt"`
+is a literal string, Terraform reads `out/config.txt` *before* `local_file.config`
+is written:
+
+- If a stale `out/config.txt` happens to sit on disk from an earlier run, the plan
+  succeeds silently and builds a summary from yesterday's data.
+- From a clean directory (like a fresh CI runner), `out/config.txt` does not exist
+  yet, so `plan` crashes immediately.
+
+## Referencing attributes instead of `depends_on`
+
+Replacing the literal path with an attribute of the producing resource both passes
+the value and adds the graph edge:
+
+```hcl
+resource "local_file" "manifest" {
+  filename = "${path.module}/out/manifest.txt"
+  content  = "service=shop\n"
+}
+
+data "local_file" "manifest" {
+  filename = local_file.manifest.filename # edge: waits until manifest is written
+}
+```
+
+Because `local_file.manifest` is being created or replaced, Terraform defers reading
+`data.local_file.manifest` until the apply phase, right after the file exists. Once
+the file is stable, later plans can read it normally at plan time again.
+
+> [!WARNING]
+> Avoid `depends_on = [local_file.config]` on a data source. `depends_on` tells
+> Terraform that the data source depends on *everything* about the target, forcing
+> it to defer the read to apply time on **every** future plan—even when nothing
+> changed. Reserve `depends_on` for hidden side effects that cannot be expressed as
+> an attribute reference.
 
 ## Do it
 
-Make the summary always describe the config that this run wrote, from any
-starting point, without `depends_on`. The checks rebuild from empty with
-`-parallelism=10`, so nothing may rely on luck in ordering.
+The workspace starts with a stale `out/config.txt` containing `release=old-build`,
+and `data "local_file" "config"` repeats the literal path.
+
+1. Before editing anything, press **Run**, then inspect the mismatch in the console:
+
+```bash
+cat out/summary.txt out/config.txt
+```
+
+2. Update `data "local_file" "config"` in `main.tf` to reference `local_file.config`
+   instead of repeating the path, without using `depends_on`.
+3. Press **Run** again and verify `out/summary.txt` matches `out/config.txt`. The
+   checks also wipe the workspace and rebuild from scratch with `-parallelism=10`.

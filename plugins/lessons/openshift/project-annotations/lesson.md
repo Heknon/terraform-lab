@@ -36,51 +36,85 @@ checks:
     run: test "$(oc get namespace $WS-payments -o jsonpath='{.metadata.annotations.openshift\.io/sa\.scc\.uid-range}')" = "$(cat ../uid-range.orig)"
     fail: "The namespace's `openshift.io/sa.scc.uid-range` changed: an apply removed it and OpenShift assigned a new range. Pods now run as different UIDs, and files they wrote before belong to someone else. Reset, and fix the plan before applying."
 hints:
-  - "Run `oc get namespace {ws}-payments -o yaml` and compare `metadata.annotations` with the configuration."
-  - "`ignore_annotations = [\"^openshift\\\\.io/sa\\\\.scc\\\\.\", \"^security\\\\.openshift\\\\.io/\"]` in `provider \"kubernetes\"`. Remember to escape dots in a regular expression, and double the backslash inside an HCL string."
-  - "Don't apply until the plan is clean. Applying the starter strips the SCC annotations, and OpenShift then gives the project a new UID range."
+  - "Run `oc get namespace {ws}-payments -o yaml` and compare its live `metadata.annotations` with the two `kestrel.io/*` keys in `main.tf`."
+  - "Add `ignore_annotations = [\"^openshift\\\\.io/sa\\\\.scc\\\\.\", \"^security\\\\.openshift\\\\.io/\"]` inside `provider \"kubernetes\"`. Escape literal dots for regex, and double each backslash for HCL strings."
+  - "Do not run `terraform apply` until the plan is clean: applying the starter strips the SCC annotations and forces OpenShift to allocate a brand-new UID range."
 ---
 
-Terraform's plan compares three things: the configuration, the state, and
-what the API returns. If the API returns fields the configuration doesn't
-mention, the provider has to decide whether they matter. For a map like
-`metadata.annotations`, the kubernetes provider manages **the whole map**: a
-key in the cluster but not in your config is drift, to be removed.
+Every `terraform plan` reconciles three sources of truth: your configuration,
+your state file, and the live object returned by the Kubernetes API. When the
+API returns fields your configuration never asked for, the provider must decide
+whether they count as drift. For `metadata.annotations` on typed resources, the
+`kubernetes` provider treats the map as **authoritative**—any key present on
+the cluster but missing from your HCL is planned for removal.
 
-OpenShift adds annotations to every namespace as soon as it exists:
+## What OpenShift writes on every namespace
+
+The moment a namespace is created on OpenShift, cluster controllers stamp it
+with security annotations that govern how pods run inside it:
 
 ```yaml
-openshift.io/sa.scc.mcs: s0:c27,c19
-openshift.io/sa.scc.supplemental-groups: 1000730000/10000
-openshift.io/sa.scc.uid-range: 1000730000/10000
-security.openshift.io/MinimallySufficientPodSecurityStandard: restricted
+metadata:
+  annotations:
+    openshift.io/sa.scc.mcs: s0:c27,c19
+    openshift.io/sa.scc.supplemental-groups: 1000730000/10000
+    openshift.io/sa.scc.uid-range: 1000730000/10000
+    security.openshift.io/MinimallySufficientPodSecurityStandard: restricted
 ```
 
-The `uid-range` is where restricted pods get their user IDs. Remove the
-annotation and OpenShift allocates a **new** range. Pods restart with
-different UIDs, and files they wrote to volumes are no longer theirs. A plan
-that is never clean is not cosmetic: someone eventually applies it.
+On the very next plan, Terraform sees four keys in the cluster that are not in
+your `kubernetes_namespace_v1` block and proposes deleting all four.
 
-The provider can ignore keys it doesn't own:
+> [!CAUTION]
+> A perpetually dirty plan is not harmless noise—sooner or later someone or a
+> CI job applies it. When Terraform strips `openshift.io/sa.scc.uid-range`,
+> OpenShift immediately allocates a **new** UID range for the namespace. Existing
+> pods keep running until their next restart or rollout, at which point they
+> boot under a different UID and fail with `Permission denied` on files they
+> previously wrote to persistent volumes.
+
+## Filtering cluster-owned keys with `ignore_annotations`
+
+Instead of letting Terraform fight OpenShift's controllers, tell the provider
+which annotation keys belong to the cluster:
 
 ```hcl
 provider "kubernetes" {
-  ignore_annotations = ["^openshift\\.io/sa\\.scc\\.", "^security\\.openshift\\.io/"]
-  ignore_labels      = []   # the same, for labels
+  ignore_annotations = [
+    "^openshift\\.io/sa\\.scc\\.",   # matches all openshift.io/sa.scc.* keys
+    "^security\\.openshift\\.io/",   # matches security.openshift.io/* keys
+  ]
+  ignore_labels = []                 # same mechanism, for cluster-managed labels
 }
 ```
 
-These are regular expressions over annotation keys. They apply to every
-resource of this provider. Prefer them to
-`lifecycle { ignore_changes = [metadata[0].annotations] }`: that also ignores
-the annotations you *do* manage, so a change to `kestrel.io/team` would never
-be applied.
+Each entry is a regular expression matched against annotation keys across every
+resource managed by that provider. Two syntax details trip people up:
 
-From here on, every lesson's provider block starts with these two
-expressions.
+- **Anchor with `^`** so the pattern only matches keys starting with that
+  prefix.
+- **Double-escape dots (`\\.`)**: inside an HCL double-quoted string, `\\`
+  produces a single `\` for the regex engine, so `\\.` matches a literal `.`
+  rather than any character.
+
+Avoid reaching for `lifecycle { ignore_changes = [metadata[0].annotations] }`
+on the namespace resource. That tells Terraform to ignore the *entire* map,
+which means future edits to annotations you do own—like `kestrel.io/team` or
+`kestrel.io/owner`—will silently stop being applied.
+
+From this lesson onward, every starter's `provider "kubernetes"` block includes
+these two `ignore_annotations` patterns.
 
 ## Do it
 
-The workspace has `{ws}-payments`, applied. **Run** plans; it is not clean.
-Make it clean without losing control of `kestrel.io/team`. Don't apply the
-starter.
+The lab already applied `{ws}-payments` and recorded its original UID range.
+**Run** executes `terraform plan` (not apply) so you can iterate safely.
+
+1. Press **Run** and inspect the diff, then run `oc get namespace {ws}-payments -o yaml`
+   to see the live cluster annotations.
+2. Configure `ignore_annotations` on `provider "kubernetes"` so OpenShift's SCC
+   and pod-security annotations are ignored while `kestrel.io/team` and
+   `kestrel.io/owner` remain managed.
+3. Press **Run** again to confirm the plan reports zero changes—without
+   applying the broken starter or changing the namespace's UID range.
+

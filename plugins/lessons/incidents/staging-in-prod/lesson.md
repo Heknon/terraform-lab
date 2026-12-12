@@ -14,9 +14,9 @@ incident:
   timeline:
     - {at: {min: 60, max: 150}, fault: true, set: {"ci-apply:wrong-varfile": {}}}
 hints:
-  - "`oc get deployment web -n kestrel-shop -o jsonpath='{.spec.template.spec.containers[0].image}'`. Which environment runs that tag?"
-  - "No commit changed prod.tfvars. Look at the CI runs, including their headers."
-  - "`terraform workspace list` and the state Secrets in `tf-state`: which state did that run write?"
+  - "Verify the live workload first: run `oc get deployment web -n kestrel-shop -o jsonpath='{.spec.template.spec.containers[0].image}'` and compare that tag against `prod.tfvars` and `staging.tfvars`."
+  - "Check `git log -p prod.tfvars` to see whether prod's variables actually changed, then inspect the invocation headers at the top of each log in `ci/runs/`."
+  - "Compare the workspace and `-var-file` arguments in that CI run against `terraform workspace list` and the state Secrets in `tf-state` (`oc get secret -n tf-state`)."
 quiz:
   questions:
     - id: start
@@ -30,13 +30,13 @@ quiz:
         - {id: image, label: "The 2.0 image was pushed with the wrong tag"}
         - {id: state, label: "The staging and prod states were swapped"}
       answer: inputs
-      explanation: "The environment was chosen by two separate inputs, the workspace and the var file, and they disagreed. Nothing in the config could notice."
+      explanation: "Environment selection was split across two independent CLI inputs—the active Terraform workspace and the `-var-file` flag—with nothing in the configuration verifying that they agreed. When the job ran in `default` (prod's state) with `staging.tfvars`, Terraform cleanly reconciled prod to staging's image tag and replica count."
     - id: evidence
       kind: evidence
       prompt: Show the run that did it.
       expect_regex: 'workspace:\s+default[\s\S]*var-file:\s+staging\.tfvars'
       hint: Every CI log starts with a header naming the workspace and the var file.
-      explanation: The CI log header shows both inputs.
+      explanation: "Recording the exact workspace and var-file header at the start of every CI run makes cross-environment contamination immediately auditable—even when `git log` shows no commit touching `prod.tfvars`."
     - id: fix
       prompt: Which change makes this mistake impossible, not just less likely?
       options:
@@ -44,14 +44,15 @@ quiz:
         - {id: review, label: "Ask people to double-check the job's parameters"}
         - {id: lock, label: "Lock the prod state during releases"}
       answer: one
-      explanation: "When one value selects both the state and the settings, they can't disagree. Checklists fail on the day someone is in a hurry."
+      explanation: "Using a single source of truth—either separate `envs/prod` and `envs/staging` root modules with their own backends, or deriving environment values directly from `terraform.workspace` in HCL—eliminates the mismatched-parameter class of bug altogether. Checklists fail under release pressure, and locking prod state blocks legitimate deploys without validating inputs."
 ---
 
-**From #shop-ops, 11:15:** *"prod shop is running the 2.0 image with one
-replica. 2.0 is staging's release candidate. Did someone promote it?"*
+**From `#shop-ops`, 11:15:** *"Prod shop is suddenly running the `2.0` image with a single replica. `2.0` is staging's release candidate. Did someone promote it without telling the channel?"*
 
-The chart shows the shop's ready replicas in prod.
+The `web` Deployment in `kestrel-shop` serves production traffic. The chart tracks `shop ready replicas` in prod so you can see the exact minute capacity shifts.
 
-The investigation console works in a checkout of `kestrel-platform`, as a read-only identity: `git log`, `cat ci/runs/0003.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `oc get`, `oc describe`, `oc logs`, `jq`. Nothing you type there can change the platform.
+Your investigation console opens inside a checkout of `kestrel-platform` with a read-only identity: `git log`, `cat ci/runs/<id>.log`, `grep -rn ... ci/runs`, `terraform plan -var-file=prod.tfvars`, `terraform state list`, `terraform workspace list`, `oc get`, `oc describe`, `oc logs`, and `jq`. Nothing you run can change the platform.
 
-Press **Start incident**.
+**How to investigate:** Confirm the live image tag and replica count in `kestrel-shop`, check whether any commit in `git log` actually modified `prod.tfvars`, and inspect every CI log in `ci/runs/`—including the execution headers at the top—alongside the Terraform workspaces and state Secrets in `tf-state`.
+
+Press **Start incident**. Wait for the replica count to change on the chart, then trace how staging's settings reached prod.

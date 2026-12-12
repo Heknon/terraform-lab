@@ -52,38 +52,43 @@ checks:
     title: Code, state and cluster agree
     no_changes: true
 hints:
-  - "`terraform plan -refresh-only` lists the objects that changed outside Terraform since the last apply."
-  - "`terraform apply -refresh-only` writes what it found into state and changes nothing in the cluster. After that, a normal plan compares your code with the cluster as it is."
-  - "For each change, decide: keep (put it in the code) or revert (leave the code, apply)."
+  - "Run `terraform plan -refresh-only` first to see every attribute that changed in the cluster outside Terraform."
+  - "`terraform apply -refresh-only` updates the state file to match the cluster without changing live objects, but you still must update `main.tf` for any change you want to keep."
+  - "Edit `main.tf` to set `max_connections = \"200\"`, leave `kestrel.io/tier = \"gold\"` alone, and run `terraform apply` to revert only the wrong label."
 ---
 
-**Drift** is any difference between what Terraform last recorded and what
-the cluster holds now: an `oc edit` during an incident, a controller, a
-teammate's script. Every plan starts with a **refresh** that reads the real
-objects. The plan then mixes two things:
+**Drift** happens whenever the real world moves out of sync with Terraform's state — an `oc patch` during an incident, a manual label change, or a cluster controller mutating a field.
 
-- changes **outside** Terraform (drift), and
-- changes **in your code** since the last apply.
+Every normal `terraform plan` compares three things in two steps: first it **refreshes** state by reading live objects from the API, then it diffs that refreshed reality against your HCL configuration. The problem is that a normal plan blends external drift and your own code edits into one list of `~ update` actions. If an on-call engineer bumped a connection limit overnight, a routine `terraform apply` will silently revert their fix and can bring the outage back.
 
-Both show as `~ update`, so a normal plan can't tell you who changed what.
+To isolate what changed outside Terraform without proposing any cluster writes, run a **refresh-only** plan:
 
-`terraform plan -refresh-only` shows only the first kind: "Objects have
-changed outside of Terraform", with each attribute's old and new value.
-`terraform apply -refresh-only` accepts them into state without touching the
-cluster.
+```bash
+# Show only differences between the last recorded state and the live cluster
+terraform plan -refresh-only
 
-Then decide, change by change:
+# Optionally record those live values into state without touching the cluster
+terraform apply -refresh-only
+```
 
-| The change is... | Do |
-|---|---|
-| right (an incident fix the team agreed to keep) | put it in the code; apply is then a no-op for it |
-| wrong | leave the code; the next apply reverts it |
+`terraform plan -refresh-only` prints an *"Objects have changed outside of Terraform"* section showing the exact before-and-after values for every drifted attribute. Once you can see each external change clearly, decide what to do one attribute at a time:
 
-Drift that keeps coming back means something else owns the field: an
-autoscaler, an operator, a GitOps tool. That needs a decision about ownership,
-not another revert. More on that in the OpenShift track.
+| Decision | What to do | Result on next `terraform apply` |
+|---|---|---|
+| **Keep it** (intentional incident fix) | Update your `.tf` code to match the live value | No-op for that attribute; code, state, and cluster agree |
+| **Revert it** (accidental or unauthorized edit) | Leave your `.tf` code as-is and apply | Terraform restores the cluster to the declared value |
+
+> [!WARNING]
+> Running `terraform apply -refresh-only` only updates the state file — it does **not** edit your `.tf` files. If you want to keep a drifted value, you must also write it into your HCL configuration, otherwise the very next normal `terraform apply` will still revert it.
+
+If the same field keeps drifting back after you revert it, stop reverting and investigate who owns it (for example, an autoscaler or operator). Split ownership needs a lifecycle or ownership decision, covered in the OpenShift track.
 
 ## Do it
 
-Two things in `{ws}-payments` changed overnight. Find them without mixing
-them up with code changes. Keep the connection limit, revert the label.
+Your workspace already manages namespace `{ws}-payments` (`kestrel.io/tier = "gold"`) and ConfigMap `limits` (`max_connections = "100"`), and two manual changes were made in the cluster overnight.
+
+1. Run `terraform plan -refresh-only` in the console to inspect both drifted fields without touching the cluster.
+2. Keep the incident fix: update `max_connections` to `"200"` in `main.tf`.
+3. Revert the accidental label change: leave `kestrel.io/tier = "gold"` in `main.tf` and run `terraform apply`.
+4. Verify with `terraform plan` that code, state, and cluster agree with zero changes.
+

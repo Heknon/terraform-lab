@@ -58,42 +58,38 @@ checks:
     title: The plan is clean
     no_changes: true
 hints:
-  - "Delete the resource blocks and press Run: the plan destroys the namespace. That's what not to apply."
-  - "`removed` names the address, not the object: one block per resource, `from = kubernetes_namespace_v1.analytics`."
-  - "Removing the namespace from state doesn't cover the ConfigMap inside it; each address needs its own `removed` block."
+  - "Delete both the `analytics` namespace and `dashboards` ConfigMap `resource` blocks, and replace each with a `removed` block — keeping a `resource` block alongside a `removed` block for the same address is an error."
+  - "Each `removed` block targets one address with `from = <resource_address>` and sets `lifecycle { destroy = false }` so Terraform forgets it without deleting the live object."
+  - "Removing the namespace from state does not cover the ConfigMap inside it: write one `removed` block for `kubernetes_namespace_v1.analytics` and a second for `kubernetes_config_map_v1.dashboards`, then apply from the console."
 ---
 
-Sometimes an object should outlive your configuration's interest in it. A
-team takes over a project, a namespace moves to a GitOps repository, a
-database is retired from IaC but kept. Deleting the `resource` block means
-**destroy** on the next apply. A namespace destroy takes everything inside it.
+Handing an infrastructure component to another team — moving a namespace to a new repository or retiring a resource from Terraform while keeping it alive — has a sharp edge. Simply deleting a `resource` block from `.tf` files tells Terraform to **destroy** the live object on the next apply. Destroying a Kubernetes namespace cascades and wipes out every workload, ConfigMap, and Secret inside it.
 
-Since Terraform 1.7, a **`removed` block** says what to do instead:
+Since Terraform 1.7, a **`removed` block** lets you separate *stopping management* from *destroying the object*. Delete the `resource` block from your configuration and replace it with a `removed` block:
 
 ```hcl
 removed {
-  from = kubernetes_namespace_v1.analytics
+  from = kubernetes_namespace_v1.legacy
+
   lifecycle {
-    destroy = false
+    destroy = false # Forget from state; leave the live namespace untouched
   }
 }
 ```
 
-The plan shows `will no longer be managed by Terraform` and `will not be
-destroyed`. After the apply, the object is out of state and untouched in the
-cluster. The new owner adopts it with an `import` block, as in the last
-lesson.
+When you plan this change, Terraform prints that the resource `will no longer be managed by Terraform` and `will not be destroyed`. After you apply, the address is gone from state while the live object remains untouched in the cluster — ready for the receiving team to adopt with an `import` block. (If you omit `destroy = false`, it defaults to `destroy = true`, which explicitly destroys the resource while keeping the removal visible in code.)
 
-`terraform state rm` does the same in one command, but `removed` is better for
-shared code: it's in the pull request, a reviewer sees it, and anyone applying
-the configuration gets the same result. With `state rm`, a teammate whose
-state still lists the resource, but whose code doesn't, would plan a destroy.
+Why use `removed` blocks instead of `terraform state rm`? In a shared repository, `state rm` is an out-of-band CLI command: nobody reviews it in a pull request, and if CI or a teammate runs an apply against a branch where the `resource` block was deleted before `state rm` ran, Terraform plans a live destroy. A `removed` block lives in Git, appears in the reviewed plan, and behaves identically in every workspace and pipeline.
 
-`removed` with `destroy = true` (the default) is just an explicit deletion,
-useful when a module drops a resource and you want the plan to say so.
+> [!CAUTION]
+> Terraform tracks every resource address independently. Removing a namespace with a `removed` block does **not** automatically remove ConfigMaps or other objects inside that namespace. If you delete a child `resource` block without giving it its own `removed` block (`destroy = false`), Terraform will plan to destroy that child object.
 
 ## Do it
 
-Hand `{ws}-analytics` and its `dashboards` ConfigMap over. Keep `{ws}-shop`
-as it is. **Run** plans; apply from the console when the plan destroys
-nothing.
+Your workspace currently manages `{ws}-shop`, `{ws}-analytics`, and the `dashboards` ConfigMap inside `{ws}-analytics`. The data team is taking over analytics tomorrow.
+
+1. Keep `kubernetes_namespace_v1.shop` in `main.tf` untouched.
+2. Delete the `resource` blocks for `kubernetes_namespace_v1.analytics` and `kubernetes_config_map_v1.dashboards`, and add a `removed` block with `lifecycle { destroy = false }` for each one.
+3. Press **Run** (`terraform plan`) and verify that both analytics resources will be forgotten from state with zero destroys.
+4. Run `terraform apply` from the console, then confirm with `terraform state list` and `terraform plan` that only `{ws}-shop` remains in state and the plan is clean.
+
