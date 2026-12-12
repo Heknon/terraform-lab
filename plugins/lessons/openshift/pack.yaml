@@ -11,3 +11,7 @@ modules:
     title: Configuration and secrets
     description: Config changes that roll pods, and secrets that stay out of state.
     lessons: [config-rollout, secrets]
+  - id: ownership
+    title: When the cluster writes too
+    description: Autoscalers, other field managers, CRDs and network policy, and who owns what.
+    lessons: [hpa, manifest-ownership, network-policy]
