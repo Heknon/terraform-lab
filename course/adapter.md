@@ -12,13 +12,13 @@ the pieces below.
 | task | shell commands, one per line or typed into the console | bash in the runner: `terraform`, `oc`, `kubectl`, `helm`, `git`, `jq`, coreutils | `commands.sh` (solution) or the console | the workspace and cluster as `setup` left them |
 | quiz | answers | options, text, numbers | none: graded from the answer key, or from live values the lab reads (`live` questions) | nothing |
 | experiment | answers after watching | options | none: the drills engine runs the timeline (lab-owned workspace applies) and samples availability through the router | the experiment's own namespaces |
-| incident | answers, a time and an evidence command | options, time, a shell command | none: the incident engine applies faults to the `acme` scenario | the shared scenario |
+| incident | answers, a time and an evidence command | options, time, a shell command | none: the incident engine applies faults to the `kestrel` scenario | the shared scenario |
 
 ## Execution
 
 | Kind | Command | Environment | Sandbox and limits | Timeout |
 |---|---|---|---|---|
-| config, task | `bash -lc '<command>'` in `/workspaces/<ws>` on the runner, one command at a time, output streamed | `TF_CLI_CONFIG_FILE=/etc/tf-lab/terraformrc` (filesystem mirror + read-only plugin cache), `TF_IN_AUTOMATION=1`, `TF_INPUT=0`, `KUBECONFIG` and `KUBE_CONFIG_PATH` = the workspace's kubeconfig (ServiceAccount `ws-<ws>` token), `WS=<ws>`, `APPS_DOMAIN=<ws>.apps.lab`, `TF_VAR_ws=<ws>`, `HOME=/workspaces/<ws>/.home` | runner container: uid 10001, read-only root, `/workspaces` volume and `/tmp` writable, `cap_drop: ALL`, `no-new-privileges`, 2 GiB, 2 CPU, 512 PIDs; per command RLIMIT_NPROC 256; network: the cluster API and router only | 120 s per command (lesson `runtime.timeout` up to 300 s) |
+| config, task | `bash -lc '<command>'` in `/workspaces/<ws>` on the runner, one command at a time, output streamed | `TF_CLI_CONFIG_FILE=/etc/tf-lab/terraformrc` (filesystem mirror + read-only plugin cache), `TF_IN_AUTOMATION=1`, `TF_INPUT=0`, `KUBECONFIG` and `KUBE_CONFIG_PATH` = the workspace's kubeconfig (ServiceAccount `ws-<ws>` token), `WS=<ws>`, `APPS_DOMAIN=apps.lab`, `TF_VAR_ws=<ws>`, `HOME=/workspaces/<ws>/.home` | runner container: uid 10001, read-only root, `/workspaces` volume and `/tmp` writable, `cap_drop: ALL`, `no-new-privileges`, 2 GiB, 2 CPU, 512 PIDs; per command RLIMIT_NPROC 256; network: the cluster API and router only | 120 s per command (lesson `runtime.timeout` up to 300 s) |
 | grading | the lab asks the runner for observations: `terraform plan -lock=false -input=false -out=.lab/grade.tfplan` + `terraform show -json`, `terraform show -json` (state), `terraform output -json`, `terraform test -json`, probes in a scratch copy of the workspace | same as the workspace, plus lesson `grade.vars` | same runner limits | 180 s |
 | cluster reads | the lab reads objects with its own ServiceAccount `tf-lab` (cluster-reader plus Leases) | none | read-only | 10 s |
 | router | the lab sends `GET http(s)://<node>/<path>` with `Host: <route host>` | none | none | 5 s |
@@ -33,13 +33,13 @@ the pieces below.
 | Outputs | runner (`terraform output -json`) | 1 s | the workspace |
 | Live objects: any kind, by name or label; `metadata.uid`, annotations, `managedFields`, `status`; pods' `openshift.io/scc` annotation and `securityContext` | Kubernetes API as `tf-lab` | under 1 s | namespaces `<ws>-*`, label `tf-lab/workspace=<ws>` added by the lab's admission defaults |
 | UIDs recorded at setup | the lab records `metadata.uid` of objects the lesson lists in `setup.remember` | immediate | workspace |
-| HTTP through the router | the lab, `Host: <name>.<ws>.apps.lab` | under 1 s after Route admission | the host |
+| HTTP through the router | the lab, `Host: <route>-<namespace>.apps.lab` (OpenShift's default host), TLS verified against the ingress CA | under 1 s after Route admission | the host |
 | Command output and exit code | runner stream | immediate | one stream per command |
 | Console history | the lab stores every command, exit code and a 4 KB output tail per workspace | immediate | workspace |
 | `terraform test` results | runner (`terraform test -json`), once per module variant | 5–30 s | workspace + variant |
 | Files | runner (`cat` of named paths, JSON parsed when `.json`) | immediate | workspace |
-| Scenario evidence for incidents | the scenario repo (`git log`), the CI log (`ci/runs/*.log`), state Secrets and Leases in `tf-state`, events and `managedFields` in `acme-*` | immediate | the scenario |
-| Availability samples | the lab requests each `acme` Route every second during incidents and experiments | 1 s | activity id |
+| Scenario evidence for incidents | the scenario repo (`git log`), the CI log (`ci/runs/*.log`), state Secrets and Leases in `tf-state`, events and `managedFields` in `kestrel-*` | immediate | the scenario |
+| Availability samples | the lab requests each `kestrel` Route every second during incidents and experiments | 1 s | activity id |
 
 ## Check types
 
@@ -58,38 +58,38 @@ the pieces below.
 | quiz, live, outcome, time | platform question kinds; `live` compares the answer to a value read from the workspace (plan, state or cluster) | answer key or live value | "This workspace's state has serial 7, not 4." |
 | command (incident evidence) | `expect_regex` on the command's output, `must_match` on the command text, `healthy_fails: true` | the command, run read-only in the investigation workspace, prints evidence of the fault | "That command runs, but its output doesn't show the namespace's current UID range." |
 
-`{ws}` in any string parameter expands to the workspace id; `{apps}` to `<ws>.apps.lab`.
+`{ws}` in any string parameter expands to the workspace id; `{apps}` to the apps domain, `apps.lab`; so a Route host is `web-{ws}-shop.{apps}`.
 
 ## Scenario
 
-- **acme's platform.** A Terraform repository at `plugins/scenarios/acme/repo/` (copied into a git
-  repo at start, with a realistic history) manages four projects: `acme-shop` (web app,
-  Route, HPA-free Deployment with 2 replicas, ConfigMap), `acme-payments` (app with a PVC holding
-  files written at bootstrap), `acme-legacy` (empty, slated for removal) and `acme-staging-shop`,
+- **kestrel's platform.** A Terraform repository at `plugins/scenarios/kestrel/repo/` (copied into a git
+  repo at start, with a realistic history) manages four projects: `kestrel-shop` (web app,
+  Route, HPA-free Deployment with 2 replicas, ConfigMap), `kestrel-payments` (app with a PVC holding
+  files written at bootstrap), `kestrel-legacy` (empty, slated for removal) and `kestrel-staging-shop`,
   through modules `modules/project` and `modules/app`. State is in the `kubernetes` backend
   (`tf-state` namespace, workspaces `default` (prod) and `staging`).
 - **CI bot.** The lab runs `terraform plan -out` + `apply` as `ci-bot`, writing `ci/runs/<n>.log`
   into the repo and committing it, exactly as a pipeline would.
-- **Traffic.** The lab requests every acme Route once a second and records status and latency; the
+- **Traffic.** The lab requests every kestrel Route once a second and records status and latency; the
   incident drawer charts it.
 - **Investigation workspace.** Learners get a console in a checkout of the repo with a
-  ServiceAccount that can read everything in `acme-*` and `tf-state`, plan (Leases allowed), and not
+  ServiceAccount that can read everything in `kestrel-*` and `tf-state`, plan (Leases allowed), and not
   apply.
-- **Reset.** `scenario reset`: delete `acme-*` namespaces and state Secrets, restore the repo to the
+- **Reset.** `scenario reset`: delete `kestrel-*` namespaces and state Secrets, restore the repo to the
   baseline commit, `init` and apply baseline for both workspaces, seed payments' data. About 60 s.
 
 ## Fault catalogue
 
 | Fault | Parameters | Injected by | Removed by | Time limit | Evidence |
 |---|---|---|---|---|---|
-| `ci-apply:namespace-labels` | none | CI bot commits `patches/namespace-labels.patch` (labels on `acme-shop`; the module manages `metadata.annotations` from a map, so every namespace's SCC annotations are cleared) and applies | scenario reset | incident length | `openshift.io/sa.scc.uid-range` changes on `acme-payments`; CI log shows `~ annotations` |
+| `ci-apply:namespace-labels` | none | CI bot commits `patches/namespace-labels.patch` (labels on `kestrel-shop`; the module manages `metadata.annotations` from a map, so every namespace's SCC annotations are cleared) and applies | scenario reset | incident length | `openshift.io/sa.scc.uid-range` changes on `kestrel-payments`; CI log shows `~ annotations` |
 | `pod-restart:payments` | `after_s` | the chaos SA deletes payments' pod | scenario reset | incident length | pod `runAsUser` outside old range; `Permission denied` in logs |
-| `oc-create:hpa-shop` | min/max | chaos SA creates an HPA for `acme-shop/web` with field manager `kubectl-client-side-apply`, user `dana` | scenario reset | incident length | HPA exists; not in repo |
+| `oc-create:hpa-shop` | min/max | chaos SA creates an HPA for `kestrel-shop/web` with field manager `kubectl-client-side-apply`, user `dana` | scenario reset | incident length | HPA exists; not in repo |
 | `ci-apply:docs-only` | `every_s` | CI bot commits a README change and applies, repeatedly | scenario reset | incident length | CI logs show `~ replicas`; Deployment replicas drop to 2 |
-| `ci-apply-killed` | `kill_after_s` | CI bot starts an apply and SIGKILLs it after the Lease is taken | scenario reset (deletes the Lease) | incident length | Lease `lock-tfstate-default-acme` with stale holder; CI log ends mid-apply |
-| `ci-apply:remove-legacy` | none | CI bot commits removal of `legacy` from the `count`-indexed projects list and applies | scenario reset | incident length | CI log: destroy/create of `project[1..]`; `acme-shop` `creationTimestamp` |
+| `ci-apply-killed` | `kill_after_s` | CI bot starts an apply and SIGKILLs it after the Lease is taken | scenario reset (deletes the Lease) | incident length | Lease `lock-tfstate-default-kestrel` with stale holder; CI log ends mid-apply |
+| `ci-apply:remove-legacy` | none | CI bot commits removal of `legacy` from the `count`-indexed projects list and applies | scenario reset | incident length | CI log: destroy/create of `project[1..]`; `kestrel-shop` `creationTimestamp` |
 | `ci-apply:wrong-varfile` | none | release job applies workspace `default` with `-var-file=staging.tfvars` | scenario reset | incident length | Deployment image `:staging`, replicas 1; prod state serial bumped |
-| `ci-apply:module-bump` | none | CI bot bumps `modules/project` ref to `v1.3.0` (adds default-deny NetworkPolicy) and applies | scenario reset | incident length | NetworkPolicy `default-deny` in `acme-shop`; router 503 |
+| `ci-apply:module-bump` | none | CI bot bumps `modules/project` ref to `v1.3.0` (adds default-deny NetworkPolicy) and applies | scenario reset | incident length | NetworkPolicy `default-deny` in `kestrel-shop`; router 503 |
 | `ci-apply:configmap-only` | none | CI bot changes `FEATURE_FLAGS` in the shop ConfigMap and applies; pods not restarted | scenario reset | incident length | ConfigMap `managedFields` time newer than pod start |
 | lesson setup changes | per lesson | `setup.lab` steps run as `tf-lab-chaos` (scale, annotate, edit, create a Lease) | workspace reset | lesson faults expire after 900 s | per lesson |
 
@@ -97,18 +97,19 @@ Every incident timeline starts healthy, applies its faults at a random time, and
 
 ## Isolation
 
-- **Per workspace:** files and state in `/workspaces/<ws>`; a ServiceAccount `ws-<ws>` whose
-  token is the workspace kubeconfig. A ValidatingAdmissionPolicy (`tf-lab-workspace-prefix`)
+- **Per workspace:** files and state in `/workspaces/<ws>`; a ServiceAccount `ws-<ws>` in
+  `tf-lab-workspaces` whose token is the workspace kubeconfig. Its ClusterRole lists verbs
+  explicitly (no bind, escalate, impersonate) and grants SCC `use` on `nonroot-v2` only. A ValidatingAdmissionPolicy (`tf-lab-workspace-prefix`)
   rejects any create, update or delete by `ws-<ws>` outside namespaces named `<ws>-*`, and any
-  cluster-scoped object whose name does not contain `<ws>` (so a lesson's CRD is
-  `<plural>.<ws>.lab.example`). Route hosts are `*.<ws>.apps.lab`. Reset deletes `<ws>-*` namespaces
+  cluster-scoped object whose name does not contain `<ws>` (the only cluster-scoped kind it may write is a CRD, so a lesson's CRD is
+  `<plural>.<ws>.lab.example`). Route hosts are `<route>-<namespace>.apps.lab`: a wildcard certificate covers one label, so per-workspace subdomains would fail TLS. Reset deletes `<ws>-*` namespaces
   and the workspace directory.
 - **Reads are shared.** RBAC cannot deny reads by namespace name, so a workspace can read other
   workspaces' objects. On one person's machine that is irrelevant; in team mode the lab says so on
   the stack page, and the state of every workspace is local to the runner volume, not in the
   cluster (except in `state/kubernetes-backend` and `state/locks`, which use the workspace's own
   namespace).
-- **Shared on purpose:** the `acme` scenario and the cluster. Incidents and experiments take the
+- **Shared on purpose:** the `kestrel` scenario and the cluster. Incidents and experiments take the
   single scenario lock.
 
 ## Spike
@@ -144,3 +145,19 @@ changed `openshift.io/sa.scc.uid-range` from `1000140000/10000` to `1000150000/1
 Consequences for phase 4: the lab installs the policy and the `tf-lab` reader at start; lessons
 that create cluster-scoped objects name them with `{ws}`; the field manager `HashiCorp` versus
 `kubectl-*` is what incidents use to tell Terraform's changes from people's.
+
+### After the spike
+
+The platform build changed four things the spike had used:
+
+- Workspace ServiceAccounts moved from `tf-lab-system` to their own namespace,
+  `tf-lab-workspaces`, bound through its group. The spike's `*/*/*` ClusterRole
+  became an explicit verb list.
+- Route hosts are OpenShift's default `<route>-<namespace>.apps.lab`. The
+  router's certificate is `*.apps.lab`, and a wildcard covers one label.
+- OpenShift writes SCC annotations on every namespace, so a second plan is never
+  clean without `ignore_annotations`. `openshift/project-annotations` therefore
+  moved to right after `openshift/provider-auth`, and later starters include
+  the provider block it teaches.
+- TopoLVM needs an LVM volume group. It is replaced by 40 static `lab-local`
+  hostPath volumes (`deploy/microshift/prepare.sh`).
