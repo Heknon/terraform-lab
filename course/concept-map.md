@@ -189,3 +189,5 @@ Scores are 1–5. Priority = frequency + blast + confusion.
 | stacks | HCP-only workflow, rare among OpenShift users. |
 | provider-development | A different job from using Terraform. |
 | fmt-validate | Used in every lesson's workflow, not taught on its own; priority 6. |
+| provisioners | Priority 8. Mentioned in `core/dependencies` (why `terraform_data` with `local-exec` is a last resort) but not a lesson: on OpenShift the job is done by Jobs, operators or Helm hooks. |
+| remote-state-data | Priority 8. `terraform_remote_state` couples configurations to each other's whole state; `design/env-layout` passes values through module inputs instead and says why. |
