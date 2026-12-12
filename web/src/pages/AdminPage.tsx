@@ -90,7 +90,7 @@ export default function AdminPage() {
         <div className="stack-page">
           <h1>People</h1>
           <GameDayBoard />
-          {me?.auth === "open" && <p className="muted">This lab runs in open mode: everyone shares the built-in account. Set <code>RABBIT_LAB_AUTH=accounts</code> for per-person progress.</p>}
+          {me?.auth === "open" && <p className="muted">This lab runs in open mode: everyone shares the built-in account. Set <code>TF_LAB_AUTH=accounts</code> for per-person progress.</p>}
           <section className="section">
             <div className="table-wrap card">
               <table className="data-table">

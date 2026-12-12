@@ -4,7 +4,7 @@ import { api, type Pack } from "../api";
 import { useLab, type FlatLesson } from "../context";
 import { lessonState, progress, useProgress, type Progress } from "../lib/progress";
 import TopBar from "../components/TopBar";
-import { KindLabel, StateIcon } from "../components/ui";
+import { InlineCode, KindLabel, StateIcon } from "../components/ui";
 
 function nextLesson(lessons: FlatLesson[], p: Progress): FlatLesson | undefined {
   const open = (l: FlatLesson) => lessonState(p, l.id) === "todo";
@@ -55,7 +55,7 @@ function Track({ pack }: { pack: Pack }) {
                   <li key={l.id}>
                     <Link to={`/learn/${l.id}`} onMouseEnter={() => api.prefetchLesson(l.id)} className="lesson-row" title={l.summary}>
                       <StateIcon state={lessonState(p, l.id)} />
-                      <span className="title">{l.title}</span>
+                      <span className="title"><InlineCode text={l.title} /></span>
                       <span className="meta">{l.kind !== "config" && <KindLabel kind={l.kind} />}<span className="mins">{l.minutes} min</span></span>
                     </Link>
                   </li>
@@ -100,7 +100,7 @@ export default function Home() {
                   <Bar done={done} known={known} total={total} />
                 </div>
                 <Link to={`/learn/${next.id}`} className="btn btn-primary btn-lg resume-btn">
-                  <span>{started ? "Continue" : "Start"}: {next.title}</span>
+                  <span>{started ? "Continue" : "Start"}: <InlineCode text={next.title} /></span>
                   <ArrowRight />
                 </Link>
               </div>

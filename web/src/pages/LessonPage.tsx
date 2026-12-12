@@ -11,7 +11,7 @@ import ActivityPanel from "../components/ActivityPanel";
 import ScenarioConsole from "../components/ScenarioConsole";
 import Markdown from "../components/Markdown";
 import TopBar from "../components/TopBar";
-import { Empty, InlineCode, Split, StateIcon } from "../components/ui";
+import { Empty, InlineCode, Split, StateIcon, plainTitle } from "../components/ui";
 
 function Sidebar({ current }: { current: FlatLesson }) {
   const { course } = useLab();
@@ -39,7 +39,7 @@ function Sidebar({ current }: { current: FlatLesson }) {
             {m.lessons.map((l) => (
               <Link key={l.id} to={`/learn/${l.id}`} onMouseEnter={() => api.prefetchLesson(l.id)} onFocus={() => api.prefetchLesson(l.id)} className={`outline-lesson ${l.id === current.id ? "active" : ""}`} aria-current={l.id === current.id ? "page" : undefined}>
                 <StateIcon state={lessonState(p, l.id)} current={l.id === current.id} />
-                <span className="t" title={l.title}>{l.title}</span>
+                <span className="t" title={plainTitle(l.title)}><InlineCode text={l.title} /></span>
               </Link>
             ))}
           </div>
@@ -168,7 +168,7 @@ export default function LessonPage() {
   const crumbs = flat ? [
     { label: flat.pack.title, to: "/", hideSm: true },
     ...(flat.module.title !== flat.pack.title ? [{ label: flat.module.title, hideSm: true }] : []),
-    { label: flat.title },
+    { label: plainTitle(flat.title) },
   ] : [];
   const posInModule = flat ? flat.module.lessons.findIndex((x) => x.id === id) + 1 : 0;
 
@@ -182,7 +182,7 @@ export default function LessonPage() {
             <span>{l.minutes} min</span>
             {l.assumes.length > 0 && <span>Assumes: {l.assumes.join(", ")}</span>}
           </div>
-          <h1>{l.title}</h1>
+          <h1><InlineCode text={l.title} /></h1>
           <div className="lesson-actions">
             {state === "known" ? (
               <button className="btn btn-ghost btn-sm" onClick={() => progress.setKnown([id], false)}><RotateCcw />Unmark known</button>
@@ -194,8 +194,8 @@ export default function LessonPage() {
           <Markdown>{l.body}</Markdown>
           <Hints key={l.id} hints={l.hints} />
           <nav className="pager" aria-label="Lesson navigation">
-            {neighbours.prev ? <Link className="prev" to={`/learn/${neighbours.prev.id}`} onMouseEnter={() => api.prefetchLesson(neighbours.prev!.id)}><ArrowLeft />{neighbours.prev.title}</Link> : <span />}
-            {neighbours.next && <Link className={`next ${complete ? "highlight" : ""}`} to={`/learn/${neighbours.next.id}`}>{neighbours.next.title}<ArrowRight /></Link>}
+            {neighbours.prev ? <Link className="prev" to={`/learn/${neighbours.prev.id}`} onMouseEnter={() => api.prefetchLesson(neighbours.prev!.id)}><ArrowLeft /><span><InlineCode text={neighbours.prev.title} /></span></Link> : <span />}
+            {neighbours.next && <Link className={`next ${complete ? "highlight" : ""}`} to={`/learn/${neighbours.next.id}`}><span><InlineCode text={neighbours.next.title} /></span><ArrowRight /></Link>}
           </nav>
         </article>
       )}

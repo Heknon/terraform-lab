@@ -24,7 +24,7 @@ export default function CommandPalette() {
     const out: Item[] = lessons.map((l) => ({
       id: l.id,
       group: "Lessons",
-      label: l.title,
+      label: l.title.replace(/`/g, ""),
       sub: `${l.pack.title} · ${l.module.title}`,
       icon: <StateIcon state={lessonState(p, l.id)} />,
       run: close(() => nav(`/learn/${l.id}`)),

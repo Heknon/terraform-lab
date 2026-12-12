@@ -7,10 +7,10 @@ an admin starts it and everybody investigates the same live system.
 Experiment (``kind: experiment``)::
 
     experiment:
-      hypothesis: Checkout p95 stays under 1 s when inventory adds 300 ms.
-      steady_state: {backend: victoriametrics, query: "...", label: "checkout p95 (s)", threshold: 1.0, abort_above: 3}
+      hypothesis: The shop stays available through both releases.
+      steady_state: {query: "availability:shop:10", label: "shop availability (10 s)", threshold: 0.99, direction: below}
       baseline_s: 30
-      inject: {inventory: {latency_ms: 300}}
+      inject: {"ci-apply:image-bump": {}}
       duration_s: 60
       recovery_s: 30
 
@@ -144,7 +144,7 @@ class Drills:
         steady = act.steady or {}
         if not steady.get("query"):
             return None
-        value = await self.query(steady.get("backend", "victoriametrics"), steady.get("language", "metricsql"), steady["query"])
+        value = await self.query(steady.get("backend", "scenario"), steady.get("language", "scenario"), steady["query"])
         if value is not None and not math.isnan(value):
             act.samples.append([time.time() * 1000, value])
             del act.samples[:-400]

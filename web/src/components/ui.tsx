@@ -82,6 +82,9 @@ export function useClickOutside<T extends HTMLElement>(open: boolean, onClose: (
   return ref;
 }
 
+/** A title as plain text (tooltips, breadcrumbs, document title): backticks dropped. */
+export const plainTitle = (t: string) => t.replace(/`/g, "");
+
 export function InlineCode({ text }: { text: string }) {
   // Short strings (check titles, quiz prompts): `code`, **bold** and *emphasis*.
   const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g);
