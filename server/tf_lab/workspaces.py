@@ -43,6 +43,9 @@ class Workspaces:
         self.runner = runner
         self.cluster = cluster
         self.root: Path = settings.workspaces_dir
+        # Shared provider cache (terraformrc's plugin_cache_dir); Terraform
+        # refuses to start if it is missing.
+        (self.root / ".plugin-cache").mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------- paths and env
 

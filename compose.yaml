@@ -1,0 +1,94 @@
+# Terraform Lab: a single-node OpenShift (MicroShift, OKD build) cluster, the
+# lab (UI and API) and an isolated runner for learners' terraform commands.
+#
+#   ./lab up      build and start everything, then open http://localhost:8000
+
+name: terraform-lab
+
+x-lab-image: &lab-image
+  image: ${TF_LAB_IMAGE:-terraform-lab:local}
+
+x-cluster-env: &cluster-env
+  TF_LAB_ADMIN_KUBECONFIG: /etc/tf-lab/cluster/admin.kubeconfig
+  TF_LAB_API_SERVER: https://microshift:6443
+  TF_LAB_ROUTER_URL: http://microshift
+  TF_LAB_APPS_DOMAIN: apps.lab
+  TF_LAB_WORKSPACES: /workspaces
+  TF_LAB_TERRAFORMRC: /etc/tf-lab/terraformrc
+
+services:
+  # MicroShift runs systemd, CRI-O and its own containers, so it needs a
+  # privileged container. ./lab up runs deploy/microshift/prepare.sh in it.
+  microshift:
+    image: ${MICROSHIFT_IMAGE:-ghcr.io/microshift-io/microshift:4.20.0_g153ff0ca9_4.20.0_okd_scos.16-amd64}
+    hostname: microshift
+    privileged: true
+    cgroup: host
+    tmpfs: [/run, /tmp]
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./deploy/microshift:/lab:ro
+      - ./deploy/microshift/etc/microshift/config.d/10-cgroupfs.yaml:/etc/microshift/config.d/10-cgroupfs.yaml:ro
+      - ./deploy/microshift/etc/microshift/config.d/20-lab.yaml:/etc/microshift/config.d/20-lab.yaml:ro
+      - ./deploy/microshift/etc/crio/crio.conf.d/99-cgroupfs.conf:/etc/crio/crio.conf.d/99-cgroupfs.conf:ro
+      - microshift-data:/var/lib/microshift
+      - microshift-containers:/var/lib/containers
+      - microshift-volumes:/var/lib/tf-lab
+      - cluster-config:/lab-out
+    ports: ["127.0.0.1:6443:6443"]
+    restart: unless-stopped
+
+  lab:
+    <<: *lab-image
+    build: .
+    ports: ["${TF_LAB_PORT:-8000}:8000"]
+    environment:
+      <<: *cluster-env
+      TF_LAB_RUNNER_URL: http://runner:8001
+      TF_LAB_RELOAD: "true"
+      TF_LAB_DATABASE_URL: ${TF_LAB_DATABASE_URL:-}
+      # open = no login (your own machine); accounts = sign-in, per-person
+      # progress and one workspace per person
+      TF_LAB_AUTH: ${TF_LAB_AUTH:-open}
+      TF_LAB_SIGNUP: ${TF_LAB_SIGNUP:-open}
+      TF_LAB_ADMIN_USERNAME: ${TF_LAB_ADMIN_USERNAME:-}
+      TF_LAB_ADMIN_PASSWORD: ${TF_LAB_ADMIN_PASSWORD:-}
+    volumes:
+      # Mounted so lesson and server edits show up without a rebuild.
+      - ./plugins:/app/plugins:ro
+      - ./server:/app/server:ro
+      - workspaces:/workspaces
+      - cluster-config:/etc/tf-lab/cluster:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+    restart: unless-stopped
+
+  # Learners' commands run here, not in the API container: no published
+  # ports, read-only root, unprivileged user, no capabilities, CPU and memory
+  # caps. It holds no cluster credentials of its own: each workspace's
+  # kubeconfig is for that workspace's ServiceAccount only.
+  runner:
+    <<: *lab-image
+    command: ["runner"]
+    environment:
+      TF_LAB_PORT: "8001"
+      TF_LAB_RUN_TIMEOUT: "180"
+      TF_LAB_WORKSPACES: /workspaces
+    volumes:
+      - workspaces:/workspaces
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 2g
+    cpus: 2
+    restart: unless-stopped
+
+volumes:
+  microshift-data:
+  microshift-containers:
+  microshift-volumes:
+  cluster-config:
+  workspaces:

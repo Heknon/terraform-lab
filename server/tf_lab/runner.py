@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import AsyncIterator
 
 import httpx
+from pydantic import BaseModel
 
 MAX_OUTPUT_LINES = 4000
 MAX_LINE_CHARS = 4000
@@ -154,6 +155,15 @@ async def execute_remote(url: str, ws: str, command: str, env: dict[str, str], *
             yield {"type": "exit", "code": -1, "duration_ms": 0}
 
 
+class ExecRequest(BaseModel):
+    """POST /exec on the runner. Module level: FastAPI must resolve it by name."""
+    ws: str
+    command: str
+    cwd: str = ""
+    env: dict[str, str] = {}
+    timeout: float = 120
+
+
 class Runner:
     """What the lab calls: local or remote, same events."""
 
@@ -199,14 +209,7 @@ def create_runner_app():
     """Stand-alone runner service: ``python -m tf_lab runner``."""
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import StreamingResponse
-    from pydantic import BaseModel
 
-    class ExecRequest(BaseModel):
-        ws: str
-        command: str
-        cwd: str = ""
-        env: dict[str, str] = {}
-        timeout: float = 120
 
     app = FastAPI(title="Terraform Lab runner")
     root = Path(os.getenv("TF_LAB_WORKSPACES", "/workspaces"))

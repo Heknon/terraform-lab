@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Terraform Lab helper. Wraps docker compose.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+engine=${TF_LAB_ENGINE:-docker}
+compose() { "$engine" compose "$@"; }
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+open_url() { command -v xdg-open >/dev/null && xdg-open "$1" >/dev/null 2>&1 || command -v open >/dev/null && open "$1" || echo "$1"; }
+port=${TF_LAB_PORT:-8000}
+
+build() {
+  # LAB_EXTRA_CA: a CA bundle for a TLS-intercepting proxy, used while
+  # building and by the cluster when it pulls the app image.
+  local args=(-t "${TF_LAB_IMAGE:-terraform-lab:local}")
+  [ -n "${LAB_EXTRA_CA:-}" ] && args+=(--secret "id=ca_bundle,src=$LAB_EXTRA_CA")
+  [ -n "${LAB_REGISTRY:-}" ] && args+=(--build-arg "REGISTRY=$LAB_REGISTRY")
+  DOCKER_BUILDKIT=1 "$engine" build "${args[@]}" .
+}
+
+prepare_cluster() {
+  bold "Waiting for MicroShift to start (first start takes a few minutes)"
+  local cid; cid=$(compose ps -q microshift)
+  timeout 900 bash -c "until [ \"\$($engine exec $cid systemctl is-active microshift 2>/dev/null)\" = active ]; do sleep 5; done"
+  local env=()
+  if [ -n "${LAB_EXTRA_CA:-}" ]; then
+    "$engine" cp "$LAB_EXTRA_CA" "$cid:/root/lab-extra-ca.crt"
+    env=(-e LAB_EXTRA_CA=/root/lab-extra-ca.crt)
+  fi
+  "$engine" exec "${env[@]}" "$cid" bash /lab/prepare.sh
+}
+
+case "${1:-help}" in
+  up)
+    build
+    compose up -d microshift
+    prepare_cluster
+    compose up -d --no-build --remove-orphans lab runner
+    bold "Terraform Lab is starting: http://localhost:$port"
+    ;;
+  down) shift; compose down --remove-orphans "$@" ;;
+  reset) compose down -v --remove-orphans ;;
+  status) compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' ;;
+  logs) shift; compose logs -f --tail=100 "$@" ;;
+  oc) shift; compose exec -e KUBECONFIG=/etc/tf-lab/cluster/admin.kubeconfig lab oc "$@" ;;
+  open) open_url "http://localhost:$port" ;;
+  test) shift; compose exec lab python scripts/verify_lessons.py --base http://127.0.0.1:8000 "$@" ;;
+  *)
+    cat <<USAGE
+Terraform Lab: an interactive Terraform course on a real OpenShift cluster.
+
+  ./lab up                 build and start everything (http://localhost:$port)
+  ./lab down               stop (keeps data)    ./lab reset   stop and wipe data
+  ./lab status | logs [svc] | open
+  ./lab oc <args>          oc as cluster admin, e.g. ./lab oc get projects
+  ./lab test [lesson...]   check every lesson: the starter fails, the solution passes
+
+  LAB_EXTRA_CA=/path/ca.pem ./lab up    behind a TLS-intercepting proxy
+  LAB_REGISTRY=mirror.gcr.io/ ./lab up  if Docker Hub rate-limits you
+USAGE
+    ;;
+esac
