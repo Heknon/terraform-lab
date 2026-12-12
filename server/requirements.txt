@@ -1,0 +1,7 @@
+# Pinned so every learner gets the same lab behaviour. Bump together.
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+httpx==0.29.0
+PyYAML==6.0.4
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3

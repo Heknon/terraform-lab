@@ -1,0 +1,104 @@
+# Applied by the lab at start (idempotent). Everything a workspace may do is defined here.
+#
+# Workspace ServiceAccounts live in tf-lab-workspaces and are named ws-<id>. They may read
+# everything and change only:
+#   - namespaced objects in namespaces named <id>-*
+#   - Namespaces named <id>-*
+#   - CustomResourceDefinitions whose name contains <id>
+# No bind, escalate, impersonate or SCC `use` verbs, no cluster-scoped RBAC, SCCs, webhooks,
+# PersistentVolumes or StorageClasses. Pods they create run under restricted-v2.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tf-lab-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tf-lab-workspaces
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tf-lab-workspace
+rules:
+- apiGroups: ["*"]
+  resources: ["*"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tf-lab-workspaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tf-lab-workspace
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: system:serviceaccounts:tf-lab-workspaces
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tf-lab-workspace-prefix
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - name: workspace-sa
+    expression: request.userInfo.username.startsWith("system:serviceaccount:tf-lab-workspaces:ws-")
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["*"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"]
+      resources: ["*"]
+      scope: "*"
+  variables:
+  - name: ws
+    expression: request.userInfo.username.split(":")[3].substring(3)
+  - name: ns
+    expression: 'request.kind.kind == "Namespace" ? request.name : request.namespace'
+  validations:
+  - expression: 'variables.ns != "" ? variables.ns.startsWith(variables.ws + "-") : (request.resource.group == "apiextensions.k8s.io" && request.name.contains(variables.ws))'
+    messageExpression: '"workspace " + variables.ws + " may only change namespaces named " + variables.ws + "-*" + (variables.ns == "" ? " and CustomResourceDefinitions named with " + variables.ws + ", not " + request.resource.resource + " " + request.name : ", not " + variables.ns)'
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tf-lab-workspace-prefix
+spec:
+  policyName: tf-lab-workspace-prefix
+  validationActions: ["Deny"]
+---
+# Incident investigation: read everything, take and release Terraform state locks
+# (Leases in tf-state), nothing else. Used by the scenario console.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: investigator
+  namespace: tf-lab-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tf-lab-investigator
+rules:
+- apiGroups: ["*"]
+  resources: ["*"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tf-lab-investigator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tf-lab-investigator
+subjects:
+- kind: ServiceAccount
+  name: investigator
+  namespace: tf-lab-system

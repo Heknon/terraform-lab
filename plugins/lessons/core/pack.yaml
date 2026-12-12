@@ -1,0 +1,9 @@
+id: core
+title: Terraform from zero
+description: The plan and apply loop, variables, many-of-a-thing, replacement order, modules and tests. Generic providers only, no cluster needed.
+order: 1
+modules:
+  - id: basics
+    title: The plan and apply loop
+    description: What Terraform reads, what it plans, and what it writes down.
+    lessons: [first-apply]
