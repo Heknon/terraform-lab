@@ -22,6 +22,9 @@ log = logging.getLogger("tf_lab.cluster")
 
 WS_NAMESPACE = "tf-lab-workspaces"
 BOOTSTRAP = Path(__file__).resolve().parents[2] / "deploy" / "cluster" / "bootstrap.yaml"
+PV_CLASS = "lab-local"           # static hostPath volumes made by deploy/microshift/prepare.sh
+PV_ROOT = "/var/lib/tf-lab/pv"
+SCRUB_IMAGE = "localhost/kestrel/web:1.0"
 
 
 class ClusterError(RuntimeError):
@@ -162,6 +165,56 @@ class Cluster:
             if f".{ws}." in name:
                 await self.oc("delete", "crd", name, "--ignore-not-found", "--wait=false", check=False)
         await self.oc("delete", "clusterrolebindings", "-l", f"tf-lab/ws={ws}", "--ignore-not-found", check=False)
+
+    async def recycle_volumes(self, wait_s: float = 90) -> list[str]:
+        """Make Released lab volumes Available again: empty their directories with a
+        short-lived root pod in tf-lab-system, then clear the old claim reference.
+        The volumes use the Retain policy, so without this every PVC a lesson
+        deletes would use up one volume for good."""
+        released = [
+            p for p in await self.list("persistentvolumes")
+            if p.get("spec", {}).get("storageClassName") == PV_CLASS
+            and p.get("status", {}).get("phase") == "Released"
+            and p["spec"].get("hostPath", {}).get("path", "").startswith(PV_ROOT + "/")
+        ]
+        if not released:
+            return []
+        subdirs = [p["spec"]["hostPath"]["path"][len(PV_ROOT) + 1:] for p in released]
+        if any(not d or "/" in d or d.startswith(".") for d in subdirs):
+            log.warning("recycle: unexpected volume paths %s", subdirs)
+            return []
+        name = f"scrub-{int(time.time())}"
+        script = " && ".join(f"find /pv/{d} -mindepth 1 -delete" for d in subdirs)
+        pod = {
+            "apiVersion": "v1", "kind": "Pod",
+            "metadata": {"name": name, "namespace": "tf-lab-system", "labels": {"app": "tf-lab-scrub"}},
+            "spec": {
+                "restartPolicy": "Never",
+                "securityContext": {"runAsUser": 0, "seccompProfile": {"type": "RuntimeDefault"}},
+                "containers": [{
+                    "name": "scrub", "image": SCRUB_IMAGE, "command": ["sh", "-c", script],
+                    "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"], "add": ["DAC_OVERRIDE", "FOWNER"]}},
+                    "volumeMounts": [{"name": "pv", "mountPath": "/pv"}],
+                }],
+                "volumes": [{"name": "pv", "hostPath": {"path": PV_ROOT, "type": "Directory"}}],
+            },
+        }
+        await self.apply(json.dumps(pod))
+        phase, started = "", time.time()
+        while time.time() < started + wait_s:
+            got = await self.get("pod", name, "tf-lab-system") or {}
+            phase = got.get("status", {}).get("phase", "")
+            if phase in ("Succeeded", "Failed"):
+                break
+            await asyncio.sleep(1)
+        await self.oc("delete", "pod", name, "-n", "tf-lab-system", "--ignore-not-found", "--wait=false", check=False)
+        if phase != "Succeeded":
+            log.warning("recycle: scrub pod ended %s", phase or "timed out")
+            return []
+        names = [p["metadata"]["name"] for p in released]
+        for n in names:
+            await self.oc("patch", "pv", n, "--type", "json", "-p", '[{"op":"remove","path":"/spec/claimRef"}]', check=False)
+        return names
 
     # ------------------------------------------------------------- workspaces
 

@@ -15,3 +15,7 @@ modules:
     title: When the cluster writes too
     description: Autoscalers, other field managers, CRDs and network policy, and who owns what.
     lessons: [hpa, manifest-ownership, crd-stages, network-policy]
+  - id: data
+    title: Data and releases
+    description: Volumes that must survive a change, and Helm upgrades that fail halfway.
+    lessons: [pvc-replace, helm]

@@ -11,6 +11,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: tf-lab-system
+  labels:
+    # The volume scrub pod mounts the lab's hostPath volume directory.
+    pod-security.kubernetes.io/enforce: privileged
 ---
 apiVersion: v1
 kind: Namespace

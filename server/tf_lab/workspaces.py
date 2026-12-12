@@ -152,6 +152,11 @@ class Workspaces:
         await self.cluster.delete_cluster_scoped(ws)
         if gone:
             say(f"Deleted namespaces: {', '.join(gone)}")
+        try:
+            if freed := await self.cluster.recycle_volumes():
+                say(f"Emptied and freed volumes: {', '.join(freed)}")
+        except Exception as e:  # a stuck volume shouldn't block setting up a lesson
+            log.warning("volume recycle failed: %s", e)
         d = self.dir(ws)
         keep = d / ".lab" / "kubeconfig"
         saved = keep.read_text() if keep.exists() else None
