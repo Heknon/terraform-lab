@@ -103,7 +103,7 @@ Scores are 1–5. Priority = frequency + blast + confusion.
 | helm-drift | objects a chart created, edited outside Helm, are invisible to Terraform | 2 | 3 | 4 | 9 | `target/terraform-provider-helm/helm/resource_helm_release.go#values` | Terraform compares release values, not the live objects |
 | operators-crds | installing a CRD or operator and its custom resources: two stages | 3 | 3 | 4 | 10 | `target/terraform-provider-kubernetes/manifest/provider/plan.go`, `target/terraform-provider-kubernetes/docs/resources/manifest.md` | same "plan time" warning as manifest-plan-time |
 | gitops-boundary | what Terraform should own on OpenShift and what belongs to GitOps or the app team | 3 | 3 | 3 | 9 | `target/terraform-provider-kubernetes/docs/guides/getting-started.html.md` | judgment; two tools owning one field fight forever |
-| cluster-install | installing OpenShift clusters (installer, ROSA `rhcs` provider) | 2 | 5 | 3 | 10 | `target/openshift-api/config/v1/types_infrastructure.go` | needs a cloud account |
+| cluster-install | installing OpenShift clusters (installer, ROSA `rhcs` provider), and why the cluster and its workloads belong in separate states | 2 | 5 | 3 | 10 | `target/openshift-api/config/v1/types_infrastructure.go` | needs a cloud account |
 | openshift-only-apis | ProjectRequest templates, BuildConfigs, ImageStreams, DeploymentConfigs | 2 | 2 | 3 | 7 | `target/openshift-api/project/v1/types.go`, `target/openshift-api/build/v1/types.go`, `target/openshift-api/image/v1/types.go` | MicroShift does not serve them |
 | oauth-identity | OAuth and identity providers | 1 | 4 | 3 | 8 | `target/openshift-api/config/v1/types_oauth.go` | MicroShift has no OAuth server |
 | hcp-terraform | HCP Terraform and Enterprise: remote runs, policy sets | 2 | 3 | 2 | 7 | `target/terraform/internal/cloud/backend.go` | needs a HashiCorp account |
@@ -183,13 +183,9 @@ Scores are 1–5. Priority = frequency + blast + confusion.
 
 | Concept | Reason |
 |---|---|
-| cluster-install | Installing OpenShift (IPI, UPI, ROSA through the `rhcs` provider, ARO) needs a cloud account and an hour per attempt; the course starts from a running cluster. |
 | openshift-only-apis | MicroShift does not serve ProjectRequests, BuildConfigs, ImageStreams or DeploymentConfigs, so nothing could be graded against a real API; DeploymentConfigs are deprecated in OpenShift 4.14+ anyway. |
 | oauth-identity | MicroShift has no OAuth server or identity providers. |
 | hcp-terraform | Needs a HashiCorp account and network access; the course teaches the same workflow (remote state, locks, saved plans, CI exit codes) with the CLI. |
 | stacks | HCP-only workflow, rare among OpenShift users. |
 | provider-development | A different job from using Terraform. |
-| dynamic-blocks | Taught inside `expressions` and the Deployment lessons (container `env` and `port`), not as its own lesson; priority 7. |
-| forced-replacement | Covered in passing in the lifecycle and persistent-data lessons; priority 7. |
-| check-blocks | Covered as one quiz question in the conditions lesson; priority 7. |
 | fmt-validate | Used in every lesson's workflow, not taught on its own; priority 6. |
