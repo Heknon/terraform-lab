@@ -160,6 +160,9 @@ def main() -> int:
                         by = {x["id"]: x for x in res}
                         if kind == "alternatives":
                             ok = all(x["status"] == "pass" for x in res)
+                            for x in res:
+                                if x["status"] != "pass":
+                                    log(f"    x {x['id']}: {x['detail'][:200]}")
                         else:
                             want = exp.get("fail") or []
                             ok = bool(want) and all(by.get(i, {}).get("status") == "fail" for i in want)
