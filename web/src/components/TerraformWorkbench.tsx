@@ -248,9 +248,9 @@ export default function TerraformWorkbench({ lesson, onChecks }: { lesson: Lesso
     <div className="panel">
       <div className="panel-bar">
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "terminal"} className="tab" onClick={() => setTab("terminal")}><SquareTerminal /><span className="tab-label">Terminal</span></button>
-          <button role="tab" aria-selected={tab === "inspect"} className="tab" onClick={() => setTab("inspect")}><Boxes /><span className="tab-label">State and cluster</span></button>
-          <button role="tab" aria-selected={tab === "plan"} className="tab" onClick={() => setTab("plan")}><ListChecks /><span className="tab-label">Last check</span></button>
+          <button role="tab" aria-selected={tab === "terminal"} aria-label="Terminal" title="Terminal" className="tab" onClick={() => setTab("terminal")}><SquareTerminal /><span className="tab-label">Terminal</span></button>
+          <button role="tab" aria-selected={tab === "inspect"} aria-label="State and cluster" title="State and cluster" className="tab" onClick={() => setTab("inspect")}><Boxes /><span className="tab-label">State and cluster</span></button>
+          <button role="tab" aria-selected={tab === "plan"} aria-label="Last check" title="Last check" className="tab" onClick={() => setTab("plan")}><ListChecks /><span className="tab-label">Last check</span></button>
         </div>
         <div className="right">{status && <span className={`run-status ${job?.status === "error" || (job?.exit_code ?? 0) > 0 ? "bad" : ""}`}>{status}</span>}</div>
       </div>

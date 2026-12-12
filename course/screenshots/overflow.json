@@ -1,0 +1,802 @@
+[
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/map-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/map-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/map-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/map-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/map-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/map-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/map-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/map-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/map-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "map",
+    "url": "http://localhost:8010/",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/map-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/config-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/config-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/config-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/config-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/config-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/config-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/config-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/config-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/config-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "config",
+    "url": "http://localhost:8010/learn/core/variables",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/config-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/task-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/task-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/task-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/task-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/task-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/task-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/task-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/task-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/task-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "task",
+    "url": "http://localhost:8010/learn/state/surgery",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/task-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "quiz",
+    "url": "http://localhost:8010/learn/design/boundaries",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/quiz-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/incident-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/incident-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/incident-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/incident-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/incident-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/incident-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/incident-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/incident-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/incident-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "incident",
+    "url": "http://localhost:8010/learn/incidents/stuck-lock",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/incident-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "experiment",
+    "url": "http://localhost:8010/learn/openshift/replace-downtime",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/experiment-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/stack-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/stack-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/stack-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/stack-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/stack-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/stack-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/stack-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/stack-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/stack-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "stack",
+    "url": "http://localhost:8010/stack",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/stack-1440-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 390,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/admin-390-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 390,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/admin-390-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 768,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/admin-768-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 768,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/admin-768-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 1024,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/admin-1024-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 1024,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/admin-1024-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 1280,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/admin-1280-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 1280,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/admin-1280-light.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 1440,
+    "height": 900,
+    "theme": "dark",
+    "wait": 1500,
+    "path": "course/screenshots/admin-1440-dark.png",
+    "overflow": 0
+  },
+  {
+    "name": "admin",
+    "url": "http://localhost:8010/admin",
+    "width": 1440,
+    "height": 900,
+    "theme": "light",
+    "wait": 1500,
+    "path": "course/screenshots/admin-1440-light.png",
+    "overflow": 0
+  }
+]

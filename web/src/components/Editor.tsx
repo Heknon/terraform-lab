@@ -10,7 +10,9 @@ import { yaml } from "@codemirror/lang-yaml";
 import { hcl, shell } from "../lib/languages";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--bg-sunken)", color: "var(--text)" },
+  // `&.cm-editor`, not `&`: the tooltip host on <body> carries the theme classes too,
+  // and a 100% height there adds a screen of blank scroll below the app.
+  "&.cm-editor": { height: "100%", fontSize: "13px", backgroundColor: "var(--bg-sunken)", color: "var(--text)" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.65", overflow: "auto" },
   ".cm-content": { padding: "12px 0", caretColor: "var(--accent)" },
   ".cm-line": { padding: "0 16px 0 10px" },
