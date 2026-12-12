@@ -305,9 +305,11 @@ class Grade:
             self.say(f"probe: {command}")
             # The copy shares the workspace's .terraform (providers, modules, backend settings):
             # Terraform refuses a copied provider directory.
+            # Nested root configurations (envs/prod, crds/) get the same treatment.
             prep = ("rm -rf .lab/probe && mkdir -p .lab/probe && "
-                    "tar --exclude=./.lab --exclude=./.home --exclude=./.terraform -cf - . | tar -C .lab/probe -xf - && "
-                    "if [ -d .terraform ]; then ln -s ../../.terraform .lab/probe/.terraform; fi")
+                    "tar --exclude=./.lab --exclude=./.home --exclude=.terraform -cf - . | tar -C .lab/probe -xf - && "
+                    "find . \\( -path ./.lab -o -path ./.home \\) -prune -o -type d -name .terraform -print | "
+                    "while read -r d; do ln -s \"$PWD/${d#./}\" \".lab/probe/${d#./}\"; done")
             code, out, err = await self.sh(prep)
             if code != 0:
                 return -1, err
