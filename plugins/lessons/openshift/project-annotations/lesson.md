@@ -28,7 +28,7 @@ checks:
   - id: still-managed
     type: probe
     title: Terraform still manages the team annotation
-    run: sed -i 's/"payments"/"payments-v2"/' main.tf && terraform plan -input=false -no-color 2>&1 | grep -q 'kestrel.io/team'
+    run: sed -i '/kestrel.io\/team/s/"payments"/"payments-v2"/' main.tf && terraform plan -input=false -no-color 2>&1 | grep -q 'kestrel.io/team.*-> "payments-v2"'
     fail: "After changing `kestrel.io/team` in the configuration, the plan doesn't show it. Ignore only OpenShift's annotations, not the whole map (`ignore_changes = [metadata[0].annotations]` gives up on yours too)."
   - id: uid-range
     type: probe
