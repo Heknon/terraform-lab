@@ -58,6 +58,12 @@ checks:
 
 Each check explains what it saw.
 
+Incidents run on **kestrel**, a simulated platform team: a Terraform
+repository with a CI bot that applies every merge. A fault (someone's commit,
+a killed CI job, an `oc` change) lands at a random time; you investigate in a
+read-only console with `git`, `terraform` and `oc`, and prove the cause with a
+command's output.
+
 ## Repository
 
 | Path | What it is |
@@ -68,7 +74,8 @@ Each check explains what it saw.
 | `server/tf_lab/` | the API: runner, workspaces, grader, cluster access |
 | `web/` | the UI (React, Vite, CodeMirror) |
 | `deploy/` | cluster bootstrap (RBAC, admission policy), MicroShift config, the provider pins |
-| `scripts/verify_lessons.py` | the lesson test suite |
+| `scripts/verify_lessons.py` | the lesson test suite: each starter fails, each solution passes |
+| `scripts/incident_suite.py` | the drill suite: injects each incident's faults and checks every evidence question |
 
 ## Accounts
 

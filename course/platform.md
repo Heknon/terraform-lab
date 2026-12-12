@@ -29,6 +29,24 @@ layers were rebuilt:
   `tf-lab-workspaces/ws-<ws>`, which a ValidatingAdmissionPolicy confines to
   namespaces named `<ws>-*` and to CRDs whose name contains the workspace id.
 
+- **The kestrel scenario runs outside the workspaces** (`scenario.py`). Its
+  repository and CI checkout live in `TF_LAB_SCENARIO_DIR` (a volume only the
+  lab container mounts), because the CI bot applies with the admin kubeconfig
+  and the runner can read all of `/workspaces`. Faults are commits by named
+  people followed by a CI run (`plugins/scenarios/kestrel/faults.yaml`), or
+  `oc` changes (an HPA, a pod restart, a killed apply). The lab requests both
+  kestrel Routes every second for the incident chart. Reset restores the
+  baseline commit and applies it to both workspaces, recreating namespaces a
+  fault changed beyond repair (about 5 to 60 s).
+- **The investigation console is read-only by construction.** Each line is
+  tokenized and every token re-quoted, so the shell sees no `;`, `$(...)` or
+  globs; only `|` between commands. The first word must be one of git,
+  terraform, oc, kubectl and a few text tools, with read-only subcommands;
+  absolute paths, `..` and identity flags (`--kubeconfig`, `--token`, `git -c`)
+  are refused. It runs as `tf-lab-system/investigator`, which can read the
+  cluster and take state locks (so `terraform plan` behaves as for a person),
+  and nothing else.
+
 The skill's query workbench does not apply: there is no query language in this
 subject. Inspecting state and the cluster takes its place (the workbench's
 "State and cluster" tab).
