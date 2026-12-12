@@ -31,6 +31,7 @@ checks:
     scheme: https
     host: "web-{ws}-shop.{apps}"
     contains: Kestrel shop
+    retries: 40  # a new Route can take a while to reach the router
     hint: "A 503 after adding the deny policy means the router can't reach the pods. The router runs in `openshift-ingress`; allow from that namespace, on the pods' port (8080, not the Service's 80)."
   - id: neighbours
     type: probe

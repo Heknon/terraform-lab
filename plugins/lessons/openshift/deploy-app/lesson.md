@@ -34,6 +34,7 @@ checks:
     scheme: https
     host: "web-{ws}-shop.{apps}"
     contains: Kestrel shop
+    retries: 40  # a new Route can take a while to reach the router
     hint: A 503 means the router found no ready endpoint. `spec.port.targetPort` names a port of the Service, by name or number.
   - id: clean
     type: plan
