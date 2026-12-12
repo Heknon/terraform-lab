@@ -55,7 +55,7 @@ SYMPTOMS: dict[str, list[tuple[str, str, str]]] = {
     "incidents/capacity-dips": [
         ("origin: an HPA exists on the cluster", "oc get hpa -n kestrel-shop", r"\bweb\b"),
         ("origin: no HPA in the repository", "git grep -n horizontal_pod_autoscaler", r"!horizontal_pod_autoscaler"),
-        ("cause: CI plans set replicas back", "grep -rn 'replicas' ci/runs", r"replicas\s+=\s+\d+ -> 2"),
+        ("cause: CI plans set replicas back", "grep -rn 'replicas' ci/runs", r'replicas\s+=\s+"?\d+"? -> "?2"?'),
     ],
     "incidents/stuck-lock": [
         ("CI now fails on the lock", "grep -rln 'Error acquiring the state lock' ci/runs", r"ci/runs/"),

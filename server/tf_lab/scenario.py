@@ -224,8 +224,17 @@ class Scenario:
                f"terraform plan -input=false -no-color -out=ci.tfplan -var-file={shlex.quote(varfile)} && "
                f"terraform apply -input=false -no-color ci.tfplan")
 
+        plan_file = self.repo / "ci.tfplan"
+        plan_file.unlink(missing_ok=True)
+
         async def killer(proc):
-            # A runner that vanishes mid-apply: SIGKILL once the state lock is taken.
+            # A runner that vanishes mid-apply: SIGKILL once the apply holds the state lock.
+            # The plan takes the lock too, so wait for its saved plan first: only then is
+            # the lock (and the Lease's lock-info) the apply's.
+            for _ in range(2000):
+                if plan_file.exists():
+                    break
+                await asyncio.sleep(0.2)
             for _ in range(600):
                 c, _ = await self.oc("get", "lease", "-n", STATE_NS, f"lock-tfstate-{workspace}-kestrel", timeout=10)
                 if c == 0:
