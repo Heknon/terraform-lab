@@ -64,7 +64,7 @@ spec:
   - name: ws
     expression: request.userInfo.username.split(":")[3].substring(3)
   - name: ns
-    expression: 'request.kind.kind == "Namespace" ? request.name : request.namespace'
+    expression: 'request.kind.kind == "Namespace" ? request.name : (has(request.namespace) ? request.namespace : "")'
   validations:
   - expression: 'variables.ns != "" ? variables.ns.startsWith(variables.ws + "-") : (request.resource.group == "apiextensions.k8s.io" && request.name.contains(variables.ws))'
     messageExpression: '"workspace " + variables.ws + " may only change namespaces named " + variables.ws + "-*" + (variables.ns == "" ? " and CustomResourceDefinitions named with " + variables.ws + ", not " + request.resource.resource + " " + request.name : ", not " + variables.ns)'
