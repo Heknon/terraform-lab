@@ -45,6 +45,11 @@ case "${1:-help}" in
   oc) shift; compose exec -e KUBECONFIG=/etc/tf-lab/cluster/admin.kubeconfig lab oc "$@" ;;
   open) open_url "http://localhost:$port" ;;
   test) shift; compose exec lab python scripts/verify_lessons.py --base http://127.0.0.1:8000 "$@" ;;
+  incidents)
+    # The suite drives the shared scenario itself, so the API pauses while it runs.
+    shift; compose stop lab
+    rc=0; compose run --rm --no-deps lab python scripts/incident_suite.py "$@" || rc=$?
+    compose start lab; exit $rc ;;
   *)
     cat <<USAGE
 Terraform Lab: an interactive Terraform course on a real OpenShift cluster.
@@ -54,6 +59,8 @@ Terraform Lab: an interactive Terraform course on a real OpenShift cluster.
   ./lab status | logs [svc] | open
   ./lab oc <args>          oc as cluster admin, e.g. ./lab oc get projects
   ./lab test [lesson...]   check every lesson: the starter fails, the solution passes
+                           (--mistakes: also known mistakes fail, alternatives pass)
+  ./lab incidents [id...]  run every incident's faults and check the evidence and answers
 
   LAB_EXTRA_CA=/path/ca.pem ./lab up    behind a TLS-intercepting proxy
   LAB_REGISTRY=mirror.gcr.io/ ./lab up  if Docker Hub rate-limits you

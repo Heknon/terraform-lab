@@ -30,11 +30,13 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
  && ln -s oc kubectl
 COPY deploy/terraform/providers.tf /mirror-src/providers.tf
 COPY deploy/terraform/extra/providers.tf /mirror-src/extra/providers.tf
+COPY deploy/terraform/unpack-mirror.sh /mirror-src/unpack-mirror.sh
 RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export SSL_CERT_FILE=/run/secrets/ca_bundle; fi; \
     for d in /mirror-src /mirror-src/extra; do \
       (cd $d && /out/terraform providers mirror -platform=linux_${TARGETARCH:-amd64} /opt/tf-mirror) || exit 1; \
-    done
+    done; \
+    sh /mirror-src/unpack-mirror.sh /opt/tf-mirror
 
 FROM ${REGISTRY}library/python:3.13-slim
 ENV PYTHONUNBUFFERED=1 \

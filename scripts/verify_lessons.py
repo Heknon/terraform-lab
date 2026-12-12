@@ -12,6 +12,7 @@ For each config/task lesson:
 
 Usage:
     python scripts/verify_lessons.py --base http://localhost:8000 [lesson-id ...] [--json report.json]
+        [--mistakes] [--skip-starter] [--account NAME]
 """
 from __future__ import annotations
 
@@ -30,8 +31,14 @@ from tf_lab.lessons import Registry, read_tree  # noqa: E402
 
 
 class Client:
-    def __init__(self, base: str):
+    def __init__(self, base: str, account: str | None = None):
         self.http = httpx.Client(base_url=base, timeout=60)
+        if account:  # accounts mode: one workspace per account, so suites can run side by side
+            creds = {"username": account, "password": f"{account}-verify-pass"}
+            r = self.http.post("/api/auth/signup", json=creds)
+            if r.status_code == 409:
+                r = self.http.post("/api/auth/login", json=creds)
+            r.raise_for_status()
 
     def job(self, j: dict, timeout: float = 600) -> dict:
         deadline = time.time() + timeout
@@ -97,13 +104,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:8000")
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--account", help="sign up or log in as this user (server in accounts mode)")
     ap.add_argument("--skip-starter", action="store_true")
     ap.add_argument("--mistakes", action="store_true", help="also grade mistakes/ and alternatives/")
     ap.add_argument("lessons", nargs="*")
     args = ap.parse_args()
     reg = Registry(ROOT / "plugins")
     reg.load()
-    c = Client(args.base)
+    c = Client(args.base, args.account)
     targets = [l for l in reg.ordered() if l.kind in ("config", "task") and (not args.lessons or l.id in args.lessons or l.pack in args.lessons)]
     report, failed = [], 0
 
@@ -145,7 +153,10 @@ def main() -> int:
                         exp = yaml.safe_load((d / "expect.yaml").read_text()) if (d / "expect.yaml").exists() else {}
                         if exp.get("commands") is not None:
                             cmds = exp["commands"]
-                        res = attempt(c, lesson, files if lesson.kind == "config" else None, cmds, log)
+                        if lesson.kind != "config":  # task lessons: save only what the case changes
+                            start = lesson.starter_files()
+                            files = {k: v for k, v in files.items() if start.get(k) != v}
+                        res = attempt(c, lesson, files, cmds, log)
                         by = {x["id"]: x for x in res}
                         if kind == "alternatives":
                             ok = all(x["status"] == "pass" for x in res)

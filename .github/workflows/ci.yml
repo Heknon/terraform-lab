@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    # The course's own lints: artifacts, lessons, concept coverage. (check_sources.py needs the
+    # target/ source copies, which aren't committed: run it locally, see course/verification-report.md.)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install pyyaml
+      - run: python3 scripts/course_tools/lint_artifacts.py course/*.md
+      - run: for p in plugins/lessons/*/; do python3 scripts/course_tools/lint_lessons.py --adapter course/adapter.md "$p" || exit 1; done
+      - run: python3 scripts/course_tools/coverage.py course/concept-map.md course/outline.md --lessons plugins/lessons
+
+  server:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: {POSTGRES_PASSWORD: pw}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r server/requirements.txt pytest
+      - run: python -m pytest -q server/tests
+        env:
+          PYTHONPATH: server
+          TF_LAB_TEST_DATABASE_URL: postgresql://postgres:pw@localhost:5432/postgres
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: 1.4.4}
+      - run: bun install --frozen-lockfile
+        working-directory: web
+      - run: bun run build
+        working-directory: web
+
+  e2e:
+    # Builds the image, starts MicroShift and the lab, then runs the lesson suite (starter
+    # fails, solution passes), the mistake suite, and (not on PRs: ~20 min) the incident suite.
+    runs-on: ubuntu-latest
+    needs: [static, server, web]
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+      - run: ./lab up
+        env: {LAB_REGISTRY: mirror.gcr.io/}
+      - run: for i in $(seq 1 90); do curl -fs localhost:8000/api/health >/dev/null && break; sleep 5; done
+      - run: ./lab test --mistakes
+      - run: ./lab incidents
+        if: github.event_name != 'pull_request'
+      - if: failure()
+        run: docker compose logs --tail 300 lab
