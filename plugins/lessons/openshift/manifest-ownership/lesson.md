@@ -34,6 +34,7 @@ checks:
     name: web
     same_uid: true
     expect: {'metadata.annotations["haproxy.router.openshift.io/timeout"]': 30s, spec.tls.termination: edge}
+    hint: "Still `5s` after an apply that failed with a conflict? `oc annotate` (field manager `kubectl-annotate`) owns that annotation; take it over on purpose with `field_manager { force_conflicts = true }`."
   - id: owner
     type: probe
     title: Terraform now owns the timeout annotation
