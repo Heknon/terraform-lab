@@ -58,5 +58,8 @@ class Settings:
     cookie_secure: bool = field(default_factory=lambda: _bool("TF_LAB_COOKIE_SECURE", False))
     scenario_control: str = field(default_factory=lambda: _env("TF_LAB_SCENARIO_CONTROL", "everyone"))
     scenario_enabled: bool = field(default_factory=lambda: _bool("TF_LAB_SCENARIO", True))
+    # The kestrel scenario's repository and CI checkout. It applies with the admin kubeconfig,
+    # so it must not be under workspaces_dir, which the runner (and so every learner) can read.
+    scenario_dir: str = field(default_factory=lambda: _env("TF_LAB_SCENARIO_DIR", "/var/lib/tf-lab-scenario"))
     fault_ttl_s: int = field(default_factory=lambda: int(_env("TF_LAB_FAULT_TTL", "900")))
     environment: str = field(default_factory=lambda: _env("TF_LAB_ENVIRONMENT", "lab"))

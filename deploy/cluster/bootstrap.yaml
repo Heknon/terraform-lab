@@ -161,3 +161,35 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: [Ingress]
+---
+# The kestrel scenario keeps its Terraform state here (kubernetes backend).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tf-state
+---
+# The investigation console plans like a person would, so it takes and releases state
+# locks. The console refuses force-unlock and every command that writes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tf-lab-investigator-locks
+  namespace: tf-state
+rules:
+- apiGroups: [coordination.k8s.io]
+  resources: [leases]
+  verbs: [get, list, watch, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tf-lab-investigator-locks
+  namespace: tf-state
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tf-lab-investigator-locks
+subjects:
+- kind: ServiceAccount
+  name: investigator
+  namespace: tf-lab-system

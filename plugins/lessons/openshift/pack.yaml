@@ -6,7 +6,7 @@ modules:
   - id: basics
     title: Projects and apps
     description: Get an app running and reachable, and learn what OpenShift adds on top of Kubernetes.
-    lessons: [provider-auth, project-annotations, deploy-app, quota, scc, rollout]
+    lessons: [provider-auth, project-annotations, deploy-app, quota, scc, rollout, replace-downtime]
   - id: config
     title: Configuration and secrets
     description: Config changes that roll pods, and secrets that stay out of state.

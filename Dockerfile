@@ -57,7 +57,7 @@ COPY deploy/ deploy/
 COPY scripts/ scripts/
 COPY --from=web /web/dist web/dist
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin lab \
- && mkdir -p /workspaces && chown 10001 /workspaces
+ && mkdir -p /workspaces /var/lib/tf-lab-scenario && chown 10001 /workspaces /var/lib/tf-lab-scenario
 USER 10001
 ENV PYTHONPATH=/app/server \
     TF_LAB_PLUGINS_DIR=/app/plugins \
